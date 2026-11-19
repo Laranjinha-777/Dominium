@@ -1,0 +1,11 @@
+{
+  "name": "dominium",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Simulador de civilizações em pixel art para navegador",
+  "scripts": {
+    "start": "node serve.mjs",
+    "sim": "node tools/sim.mjs"
+  }
+}

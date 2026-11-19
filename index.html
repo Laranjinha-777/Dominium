@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dominium</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen&family=VT323&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="map"></canvas>
+  <div id="ui" class="hidden">
+    <div id="topbar"></div>
+    <div id="side"></div>
+    <div id="feed"></div>
+    <canvas id="minimap"></canvas>
+    <div id="bottombar">
+      <button id="btn-diplo">Diplomacia</button>
+      <button id="btn-soc">Sociedade</button>
+      <button id="btn-log">Crônica</button>
+      <button id="btn-next">Próx. unidade</button>
+      <button id="btn-end" class="primary">Fim do turno ▶</button>
+    </div>
+    <div id="tip"></div>
+  </div>
+  <div id="toast"></div>
+  <div id="modal-root"></div>
+  <div id="setup"></div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
