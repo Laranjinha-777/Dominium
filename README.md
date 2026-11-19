@@ -18,62 +18,42 @@ Abra http://localhost:5173.
 Simulação sem navegador (todas as civs jogando como IA, útil para balancear):
 
 ```powershell
-node tools/sim.mjs 250 minha-semente 4
+node tools/sim.mjs 250 minha-semente 8 grande
 ```
 
-## Controles
+## Como jogar (estilo Civilization)
+
+- **Botão de ação** (canto inferior direito, ou `Enter`): sempre leva à próxima pendência — cidade
+  sem produção, unidade sem ordens — e, quando não há nada, passa o turno. `Shift+Enter` passa
+  o turno mesmo com pendências.
+- **Unidades:** clique esquerdo seleciona, **clique direito move/ataca**. O painel no canto inferior
+  esquerdo mostra retrato, força, vida, movimento e as ações. Depois de agir, o jogo pula sozinho
+  para a próxima unidade.
+- **Cidades:** os banners no mapa mostram população, o que está sendo produzido e em quantos turnos,
+  com barras de crescimento e produção. Clicar abre a tela da cidade (abas *Treinar*, *Construir* e
+  *Prédios*) e mostra o rendimento de cada tile em volta.
+- **Notificações** aparecem acima do botão de ação; clicar leva até o lugar.
+- Calendário: o turno 1 é 4000 a.C.
 
 | Ação | Comando |
 |---|---|
-| Selecionar | clique esquerdo |
-| Mover / atacar | clique direito |
-| Câmera | arrastar, WASD ou setas · roda = zoom |
-| Fim do turno | Enter |
+| Próxima ação / fim do turno | Enter |
+| Encerrar turno mesmo assim | Shift+Enter |
+| Pular unidade | Espaço |
 | Próxima unidade | N |
 | Fundar cidade | B |
 | Fortificar | F |
+| Dispensar | Del |
+| Câmera | arrastar, WASD ou setas · roda = zoom · clique no minimapa |
 | Revelar mapa (debug) | F9 |
 | Pular cena | Espaço |
 | Escolher golpe no duelo | 1 · 2 · 3 · 4 |
 
-O **Conselheiro** (canto superior esquerdo) sempre mostra o próximo passo, e clicar numa dica leva
-até o lugar certo. O botão **?** explica o jogo. O cursor diz o que o clique direito vai fazer
-(mover e em quantos turnos, ou atacar e se a luta é vantajosa).
-
-## Materiais e construção
-
-- **6 materiais** num estoque do povo inteiro: Madeira, Pedra, Ferro e os raros Cristal Arcano,
-  Obsidiana e Essência do Véu. Prédios e tropas custam produção **e** material; sem material a
-  obra para (a cidade avisa o que falta).
-- **De onde vêm:** dos tiles que as cidades trabalham (floresta = madeira, colina/montanha = pedra)
-  e muito mais das **melhorias** que os **Trabalhadores** constroem no seu território: Fazenda,
-  Serraria, Pedreira, Mina, Pasto e Altar da Fenda (cada uma leva alguns turnos, com barra de
-  progresso no mapa).
-- **Recursos estratégicos precisam de melhoria:** ferro, cristal e obsidiana só com Mina; cavalos
-  com Pasto; o Véu com Altar da Fenda. Sem isso, nada de bônus ou de unidades que dependem deles.
-- **Estoque tem limite** (cresce com cidades e Armazéns). O excedente pode ser vendido.
-- **Painel Recursos:** estoque, ganho por turno, compra e venda (o Mercado melhora os preços).
-  Materiais raros não se compram: só extraindo — por isso vale ir buscá-los longe.
-- **Guerra econômica:** tropas em guerra podem **saquear** melhorias inimigas (ouro + material),
-  e Trabalhadores atacados são **capturados**.
-- Prédios de fim de jogo usam os raros: Torre Arcana (cristal), Forja Sombria (obsidiana),
-  Portal do Véu (essência).
-
-## Cenas visuais
-
-Batalhas, duelos e espionagem aparecem como cenas em pixel art (botão **Cenas** liga/desliga):
-
-- **Batalha:** os dois lados trocam golpes, com dano, sangue e o resultado (destruído, recuou,
-  cidade tomada). No mapa, o dano também aparece flutuando e as unidades andam animadas.
-- **Duelo (interativo):** nos eventos *O Desafio do Campeão* e *Duelo de Campeões*. Golpe forte vence
-  finta, finta vence defesa, defesa vence golpe forte. Antes de cada rodada o inimigo dá uma
-  pista do que vai fazer — mas às vezes blefa. Também dá para deixar ao acaso. Perder um desafio
-  pelo poder mata seu líder.
-- **Espionagem:** o agente se esgueira à noite até a cidade; sucesso, fracasso e descoberta aparecem
-  na cena.
+O **Conselheiro** (canto superior esquerdo) dá dicas de estratégia; o botão **?** explica o jogo.
 
 ## O que já existe
 
+- **4 tamanhos de mapa** (até 128x80) e **até 11 rivais**.
 - **Mundo procedural** com semente: continente, 7 terrenos, recursos base perto dos inícios e
   recursos de fim de jogo (Cristal Arcano, Obsidiana Sombria, Fragmento do Véu) mais longe, mas
   podendo nascer perto com sorte.

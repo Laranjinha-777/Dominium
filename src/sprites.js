@@ -161,6 +161,51 @@ export function materialIconURL(id) {
   return matUrls.get(id);
 }
 
+// ------------------------------------------------------------ ícones de rendimento (7x7)
+const YIELD_DRAW = {
+  food: px => { px(1, 1, '#e8c060', 5, 4); px(0, 2, '#e8c060', 7, 2); px(1, 1, '#fff0b0', 2, 1); px(1, 5, '#a07020', 5, 1); },
+  prod: px => { px(0, 1, '#9aa0a8', 5, 2); px(3, 0, '#9aa0a8', 2, 1); px(2, 3, '#8a5a2a', 2, 4); px(0, 1, '#d0d6dc', 2, 1); },
+  gold: px => { px(1, 0, '#ffd700', 5, 7); px(0, 1, '#ffd700', 7, 5); px(2, 1, '#fff07a', 2, 2); px(3, 2, '#b8960a', 1, 3); },
+  pop: px => { px(2, 0, '#e0b48a', 3, 3); px(1, 3, '#c8a050', 5, 3); px(1, 6, '#5a4030', 2, 1); px(4, 6, '#5a4030', 2, 1); },
+  str: px => { px(5, 0, '#d0d6dc', 2, 2); px(4, 1, '#d0d6dc', 2, 2); px(3, 2, '#d0d6dc', 2, 2); px(2, 3, '#d0d6dc', 2, 2); px(0, 4, '#8a5a2a', 3, 1); px(1, 5, '#8a5a2a', 1, 2); },
+  mov: px => { px(0, 3, '#7ad07a', 5, 1); px(3, 1, '#7ad07a', 1, 5); px(4, 2, '#7ad07a', 1, 3); px(5, 3, '#7ad07a', 1, 1); },
+  hp: px => { px(1, 1, '#e8303a', 2, 1); px(4, 1, '#e8303a', 2, 1); px(0, 2, '#e8303a', 7, 2); px(1, 4, '#e8303a', 5, 1); px(2, 5, '#e8303a', 3, 1); px(3, 6, '#e8303a', 1, 1); },
+  edu: px => { px(0, 1, '#b07ae0', 3, 5); px(4, 1, '#b07ae0', 3, 5); px(3, 1, '#5a3a7a', 1, 5); px(1, 2, '#e0d0f0', 1, 2); },
+  happy: px => { px(1, 0, '#5ad06a', 5, 7); px(0, 1, '#5ad06a', 7, 5); px(2, 2, '#103010', 1, 1); px(4, 2, '#103010', 1, 1); px(2, 4, '#103010', 3, 1); },
+  sec: px => { px(1, 0, '#5aa0e0', 5, 5); px(2, 5, '#5aa0e0', 3, 1); px(3, 6, '#5aa0e0', 1, 1); px(2, 1, '#b0d8ff', 1, 3); },
+  turn: px => { px(1, 0, '#e8e2d4', 5, 1); px(1, 6, '#e8e2d4', 5, 1); px(2, 1, '#e8c060', 3, 2); px(3, 3, '#e8c060', 1, 1); px(2, 4, '#e8c060', 3, 2); },
+};
+export function yieldSprite(id) {
+  return get(`yield_${id}`, () => {
+    const c = document.createElement('canvas'); c.width = 7; c.height = 7;
+    const g = c.getContext('2d');
+    YIELD_DRAW[id]((x, y, col, w = 1, h = 1) => { g.fillStyle = col; g.fillRect(x, y, w, h); });
+    return c;
+  });
+}
+const urlCache = new Map();
+export function spriteURL(key, make) {
+  if (!urlCache.has(key)) urlCache.set(key, make().toDataURL());
+  return urlCache.get(key);
+}
+export const yieldIconURL = id => spriteURL(`y_${id}`, () => yieldSprite(id));
+export const unitIconURL = (type, color, race) => spriteURL(`u_${type}_${color}_${race}`, () => unitSprite(type, color, race));
+
+// ícone de prédio: uma construção com o telhado na cor do que ele "puxa"
+const BLD_COLORS = { fe: '#f1c40f', razao: '#3498db', ordem: '#a0aab0', comercio: '#e67e22', guerra: '#e74c3c', integracao: '#2ecc71', sangue: '#b0203a', feral: '#8d6e63', caos: '#d03cff' };
+export const buildingIconURL = (id, B) => spriteURL(`b_${id}`, () => buildingIcon(id, B));
+export function buildingIcon(id, B) {
+  return get(`bi_${id}`, () => canvas16(px => {
+    const ax = Object.keys(B.axes || {});
+    const roof = B.mat?.essencia || ax.includes('decadencia') ? BLD_COLORS.caos : BLD_COLORS[ax[0]] || (B.food ? '#c8a040' : B.prod ? '#8a8a8a' : B.gold ? '#ffd700' : B.edu ? '#b07ae0' : '#a0703a');
+    const wall = B.mat?.pedra ? '#a8a8a8' : '#a07850';
+    px(2, 7, wall, 12, 8); px(1, 6, roof, 14, 2); px(3, 4, roof, 10, 2); px(5, 2, roof, 6, 2); px(7, 1, roof, 2, 1);
+    px(7, 11, '#3a2a1a', 2, 4); px(4, 9, '#2a2a3a', 2, 2); px(10, 9, '#2a2a3a', 2, 2);
+    if (B.security || B.muralha) { px(0, 8, '#8a8a8a', 2, 7); px(14, 8, '#8a8a8a', 2, 7); }
+    if (B.edu) { px(10, 9, '#ffe9a0', 2, 2); px(4, 9, '#ffe9a0', 2, 2); }
+  }));
+}
+
 // ------------------------------------------------------------ cidades (por era)
 const CITY_DRAW = [
   (px, c) => { // tribal: tendas e fogueira

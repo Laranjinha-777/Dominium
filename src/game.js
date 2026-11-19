@@ -5,7 +5,7 @@
 import {
   TERRAINS, RESOURCES, RACES, ERAS, UNITS, TIERS, BUILDINGS, FACTIONS, AXES,
   CHAOS_KEYS, chaosTotal, EVENTS, EVENT_BY_ID, CIV_COLORS, MAP_SIZES, raceRelation,
-  MATERIALS, IMPROVEMENTS, NEEDS_IMPROVEMENT,
+  MATERIALS, IMPROVEMENTS, NEEDS_IMPROVEMENT, MAX_RIVALS,
 } from './data.js';
 import { RNG, hashString } from './rng.js';
 import { generateWorld } from './world.js';
@@ -34,14 +34,21 @@ export const leaderTitle = civ => factionOf(civ)?.lider || RACES[civ.race].titul
 export const eraName = civ => ERAS[civ.era].nome;
 
 // ---------------------------------------------------------- mensagens
-export function feed(s, civIds, msg, tipo = 'info') {
+// at = [x, y] opcional: a notificação leva até o lugar quando clicada
+export function feed(s, civIds, msg, tipo = 'info', at = null) {
   const ids = [].concat(civIds);
-  if (civIds === null || ids.includes(s.playerId)) s.feed.push({ turn: s.turn, msg, tipo });
+  if (civIds === null || ids.includes(s.playerId)) s.feed.push({ turn: s.turn, msg, tipo, at });
 }
 // notícia "mundial": jogador só fica sabendo se conhece algum dos envolvidos
-export function feedWorld(s, civIds, msg, tipo = 'info') {
+export function feedWorld(s, civIds, msg, tipo = 'info', at = null) {
   const p = s.civs[s.playerId];
-  if ([].concat(civIds).some(id => id === p.id || p.met.has(id))) s.feed.push({ turn: s.turn, msg, tipo });
+  if ([].concat(civIds).some(id => id === p.id || p.met.has(id))) s.feed.push({ turn: s.turn, msg, tipo, at });
+}
+// calendário estilo Civilization: os primeiros turnos valem séculos
+export function yearOf(turn) {
+  let y = -4000;
+  for (let t = 1; t < turn; t++) y += t < 60 ? 40 : t < 120 ? 20 : t < 200 ? 10 : 5;
+  return y < 0 ? `${-y} a.C.` : `${y || 1} d.C.`;
 }
 export function chron(s, civ, msg, importante = false) { civ.chronicle.push({ turn: s.turn, msg, importante }); }
 
@@ -56,7 +63,7 @@ export function createGame(opts) {
   const seed = /^\d+$/.test(seedStr) ? Number(seedStr) >>> 0 : hashString(seedStr);
   const rng = new RNG(seed);
   const size = MAP_SIZES[opts.size] || MAP_SIZES.medio;
-  const nCivs = 1 + clamp(opts.opponents ?? 3, 1, 6);
+  const nCivs = 1 + clamp(opts.opponents ?? size.civs, 1, MAX_RIVALS);
   const world = generateWorld(rng, size.w, size.h, nCivs);
   const s = {
     seed, seedStr, rng, w: size.w, h: size.h, tiles: world.tiles, civs: [], units: [], cities: [],
@@ -313,7 +320,7 @@ export function foundCity(s, civId, x, y) {
   civ.everFounded = true;
   updateCivResources(s, civ);
   chron(s, civ, `Fundou a cidade de ${city.nome}.`, city.capital);
-  feed(s, civId, `${city.nome} foi fundada.`, 'bom');
+  feed(s, civId, `${city.nome} foi fundada.`, 'bom', [x, y]);
   return city;
 }
 export function claimTerritory(s, city) {
@@ -411,7 +418,7 @@ export function progressWork(s) {
     u.work = null;
     const civ = s.civs[u.civ];
     updateCivResources(s, civ);
-    feed(s, civ.id, `${imp.nome} concluída.`, 'bom');
+    feed(s, civ.id, `${imp.nome} concluída.`, 'bom', [t.x, t.y]);
     if (s.fx && civ.id === s.playerId) s.fx.push({ x: t.x, y: t.y, text: imp.nome, color: '#9ad06a' });
   }
 }
@@ -518,7 +525,7 @@ function completeItem(s, civ, city) {
   const cost = itemCost(s, civ, item);
   if (item.kind === 'unit' && item.id === 'colono' && city.pop < 2) return false; // espera crescer
   if (!hasMat(civ, item)) {
-    if (!city.blocked) feed(s, civ.id, `${city.nome} parou: faltam materiais.`, 'ruim');
+    if (!city.blocked) feed(s, civ.id, `${city.nome} parou: faltam materiais.`, 'ruim', [city.x, city.y]);
     city.blocked = true;
     return false;
   }
@@ -528,10 +535,10 @@ function completeItem(s, civ, city) {
     const u = createUnit(s, civ.id, item.id, city.x, city.y, { vet: city.buildings.includes('quartel') });
     if (city.buildings.includes('forja_sombria') && UNITS[item.id].tipo === 'militar') u.forte = true;
     if (UNITS[item.id].pop) city.pop -= UNITS[item.id].pop;
-    feed(s, civ.id, `${city.nome} treinou ${unitName(s, u)}.`);
+    feed(s, civ.id, `${city.nome} treinou ${unitName(s, u)}.`, 'info', [city.x, city.y]);
   } else {
     city.buildings.push(item.id);
-    feed(s, civ.id, `${city.nome} construiu ${BUILDINGS[item.id].nome}.`);
+    feed(s, civ.id, `${city.nome} construiu ${BUILDINGS[item.id].nome}.`, 'bom', [city.x, city.y]);
   }
   city.prodStore -= cost;
   city.queue = null;
@@ -762,7 +769,7 @@ export function attack(s, u, tx, ty) {
       else killUnit(s, d);
     }
     fx(tx, ty, 'capturados!', '#ffd04a');
-    feed(s, [civ.id, tId], `${unitName(s, u)} de ${civ.nome} eliminou civis de ${tciv.nome}.`, civ.isPlayer ? 'bom' : 'ruim');
+    feed(s, [civ.id, tId], `${unitName(s, u)} de ${civ.nome} eliminou civis de ${tciv.nome}.`, civ.isPlayer ? 'bom' : 'ruim', [tx, ty]);
     if (!city) { u.x = tx; u.y = ty; res.venceu = true; return res; }
   }
   if (mil.length) {
@@ -778,15 +785,15 @@ export function attack(s, u, tx, ty) {
     const nameA = unitName(s, u), nameD = unitName(s, d);
     if (d.hp <= 0) {
       killUnit(s, d); civ.stats.vitorias++; tciv.stats.derrotas++; res.venceu = true;
-      feed(s, [civ.id, tId], `${nameA} (${civ.nome}) destruiu ${nameD} (${tciv.nome}).`, civ.isPlayer ? 'bom' : 'ruim');
+      feed(s, [civ.id, tId], `${nameA} (${civ.nome}) destruiu ${nameD} (${tciv.nome}).`, civ.isPlayer ? 'bom' : 'ruim', [tx, ty]);
       gainAxes(civ, 'guerra', 0.3);
       if (s.rng.chance(0.25)) triggerEvent(s, civ, 'prisioneiros', { enemy: tId });
     } else {
-      feed(s, [civ.id, tId], `${nameA} (${civ.nome}) atacou ${nameD} (${tciv.nome}): -${Math.round(dD)} / -${Math.round(dA)} HP.`);
+      feed(s, [civ.id, tId], `${nameA} (${civ.nome}) atacou ${nameD} (${tciv.nome}): -${Math.round(dD)} / -${Math.round(dA)} HP.`, 'info', [tx, ty]);
     }
     if (u.hp <= 0) {
       killUnit(s, u); res.morreu = true; tciv.stats.vitorias++; civ.stats.derrotas++;
-      feed(s, [civ.id, tId], `${nameA} (${civ.nome}) tombou em combate.`, civ.isPlayer ? 'ruim' : 'bom');
+      feed(s, [civ.id, tId], `${nameA} (${civ.nome}) tombou em combate.`, civ.isPlayer ? 'ruim' : 'bom', [tx, ty]);
     }
     if (!u.dead && !city && !unitsAt(s, tx, ty).some(v => v.civ !== u.civ) && TERRAINS[t.t].passavel) { u.x = tx; u.y = ty; }
     return res;
@@ -802,11 +809,11 @@ export function attack(s, u, tx, ty) {
     fx(fromX, fromY, `-${Math.round(dA * 0.8)}`, '#ffb04a');
     if (u.hp <= 0) {
       killUnit(s, u); res.morreu = true;
-      feed(s, [civ.id, tId], `${unitName(s, u)} (${civ.nome}) morreu atacando ${city.nome}.`, civ.isPlayer ? 'ruim' : 'bom');
+      feed(s, [civ.id, tId], `${unitName(s, u)} (${civ.nome}) morreu atacando ${city.nome}.`, civ.isPlayer ? 'ruim' : 'bom', [tx, ty]);
     } else if (city.hp <= 0) {
       captureCity(s, civ, city, u); res.capturou = true;
     } else {
-      feed(s, [civ.id, tId], `${city.nome} resiste ao ataque de ${civ.nome} (muralhas ${Math.max(0, Math.round(city.hp))}%).`);
+      feed(s, [civ.id, tId], `${city.nome} resiste ao ataque de ${civ.nome} (muralhas ${Math.max(0, Math.round(city.hp))}%).`, 'info', [tx, ty]);
     }
   }
   return res;
@@ -827,7 +834,7 @@ function captureCity(s, civ, city, u) {
   updateCivResources(s, civ); updateCivResources(s, old);
   chron(s, civ, `Conquistou ${city.nome} de ${old.nome}.`, true);
   chron(s, old, `Perdeu ${city.nome} para ${civ.nome}.`, true);
-  feedWorld(s, [civ.id, old.id], `${civ.nome} conquistou ${city.nome}!`, civ.isPlayer ? 'grande' : old.isPlayer ? 'ruim' : 'info');
+  feedWorld(s, [civ.id, old.id], `${civ.nome} conquistou ${city.nome}!`, civ.isPlayer ? 'grande' : old.isPlayer ? 'ruim' : 'info', [city.x, city.y]);
   triggerEvent(s, civ, 'captura', { cityId: city.id, enemy: old.id });
   checkElimination(s, old, civ);
 }
@@ -1056,7 +1063,7 @@ export function processCivTurn(s, civ) {
       city.pop++;
       if (city.pop === 6 && city.radius < 3) { city.radius = 3; claimTerritory(s, city); updateCivResources(s, civ); }
     } else if (city.food < 0) {
-      if (city.pop > 1) { city.pop--; city.food = growthNeed(city) * 0.5; feed(s, civ.id, `Fome em ${city.nome}! A população diminuiu.`, 'ruim'); }
+      if (city.pop > 1) { city.pop--; city.food = growthNeed(city) * 0.5; feed(s, civ.id, `Fome em ${city.nome}! A população diminuiu.`, 'ruim', [city.x, city.y]); }
       else city.food = 0;
     }
     if (city.queue) {

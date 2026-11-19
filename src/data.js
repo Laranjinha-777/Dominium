@@ -6,13 +6,17 @@
 
 export const TILE = 16; // tamanho do tile em pixels da arte (16x16)
 
+// civs: número padrão de rivais para o tamanho
 export const MAP_SIZES = {
-  pequeno: { w: 40, h: 28, nome: 'Pequeno' },
-  medio: { w: 56, h: 36, nome: 'Médio' },
-  grande: { w: 72, h: 46, nome: 'Grande' },
+  pequeno: { w: 56, h: 36, nome: 'Pequeno', civs: 4 },
+  medio: { w: 80, h: 50, nome: 'Médio', civs: 6 },
+  grande: { w: 104, h: 64, nome: 'Grande', civs: 8 },
+  enorme: { w: 128, h: 80, nome: 'Enorme', civs: 11 },
 };
+export const MAX_RIVALS = 11;
 
-export const CIV_COLORS = ['#e0b040', '#c8382c', '#8e44ad', '#2e86c1', '#27ae60', '#e67e22', '#d0d6dc', '#16a085'];
+export const CIV_COLORS = ['#e0b040', '#c8382c', '#8e44ad', '#2e86c1', '#27ae60', '#e67e22', '#d0d6dc', '#16a085',
+  '#e84393', '#6c5ce7', '#00b8d4', '#a0522d'];
 
 // ----------------------------------------------------------- TERRENOS
 export const TERRAINS = {

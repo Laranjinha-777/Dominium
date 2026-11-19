@@ -34,191 +34,6 @@ export function describeBonus(b) {
   return out;
 }
 
-// ------------------------------------------------------------ barra superior
-export function renderTop(app) {
-  const s = app.s, p = s.civs[s.playerId];
-  const F = factionOf(p), m = p.metrics;
-  const rel = m.poderRel;
-  const relTxt = rel >= 1.2 ? 'superior' : rel >= 0.85 ? 'equilibrado' : 'inferior';
-  const met = (label, v, col, title) => `<div class="met" title="${esc(title)}"><b>${label}</b>${bar(v, col)}<i>${pct(v)}</i></div>`;
-  $('topbar').innerHTML = `
-    <div class="civname"><span class="sw" style="background:${p.color}"></span>${esc(p.nome)}
-      <small>${RACES[p.race].nome} · ${F ? `<span class="fac">${esc(F.nome)}</span>` : '<span class="muted">sociedade sem forma definida</span>'}</small></div>
-    <div class="pill">Era <b>${ERAS[p.era].nome}</b></div>
-    <div class="pill">Turno <b>${s.turn}</b></div>
-    <div class="pill gold" title="Ouro (renda por turno)">◉ <b>${Math.floor(p.gold)}</b> <small>${p.income >= 0 ? '+' : ''}${p.income.toFixed(1)}</small></div>
-    <div class="pill" title="População total">☺ <b>${m.populacao}</b></div>
-    <div class="mats" id="top-mats" title="Materiais (clique para abrir o painel de Recursos)">${Object.keys(MATERIALS)
-      .filter(k => !MATERIALS[k].raro || p.mat[k] > 0 || p.matIncome[k] > 0)
-      .map(k => { const inc = p.matIncome[k] || 0; const full = p.mat[k] >= matCap(s, p, k);
-        return `<span class="${full ? 'full' : ''}">${matIcon(k)}<b>${Math.floor(p.mat[k])}</b>${inc ? `<small>+${inc}</small>` : ''}</span>`; }).join('')}</div>
-    ${met('ECO', m.economia, '#e6b422', 'Economia')}
-    ${met('SEG', m.seguranca, '#5aa0e0', 'Segurança: guarnições, muralhas, ameaças próximas')}
-    ${met('FEL', m.felicidade, '#5ad06a', 'Felicidade: abaixo de 30 reduz produção; abaixo de 25 trava o crescimento')}
-    ${met('EDU', m.educacao, '#b07ae0', 'Educação: acelera o progresso entre eras')}
-    <div class="pill" title="Poder bélico comparado ao maior rival conhecido">⚔ <b>${Math.round(m.poder)}</b> <small class="${relTxt}">${relTxt} (${rel.toFixed(2)}x)</small></div>`;
-  $('top-mats').addEventListener('click', () => openResources(app));
-}
-
-// ------------------------------------------------------------ painel lateral
-export function renderSide(app) {
-  const s = app.s, sel = app.sel, el = $('side');
-  if (!sel) { el.innerHTML = idleHelp(app); return; }
-  if (sel.kind === 'unit') {
-    const u = s.units.find(v => v.id === sel.id && !v.dead);
-    if (!u) { app.sel = null; el.innerHTML = idleHelp(app); return; }
-    el.innerHTML = unitPanel(app, u);
-  } else if (sel.kind === 'city') {
-    const c = cityById(s, sel.id);
-    if (!c) { app.sel = null; el.innerHTML = idleHelp(app); return; }
-    el.innerHTML = c.civ === s.playerId ? cityPanel(app, c) : foreignCityPanel(app, c);
-  } else el.innerHTML = tilePanel(app, sel.x, sel.y);
-  el.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => app.action(b.dataset.act, b.dataset)));
-}
-function idleHelp(app) {
-  const s = app.s;
-  const idle = citiesOf(s, s.playerId).filter(c => !c.queue).length;
-  const ready = unitsOf(s, s.playerId).filter(u => u.mov > 0 && !u.fortified && !u.path).length;
-  return `<h3>Comandos</h3>
-    <p class="muted">Clique esquerdo: selecionar · Clique direito: mover/atacar · Arrastar: mover a câmera · Roda: zoom</p>
-    <ul class="keys"><li><kbd>Enter</kbd> fim do turno</li><li><kbd>N</kbd> próxima unidade</li><li><kbd>B</kbd> fundar cidade</li>
-    <li><kbd>F</kbd> fortificar</li><li><kbd>WASD</kbd> câmera</li><li><kbd>Esc</kbd> limpar seleção</li></ul>
-    ${idle ? `<p class="warn">${idle} cidade(s) sem produção</p>` : ''}
-    ${ready ? `<p>${ready} unidade(s) aguardando ordens</p>` : ''}`;
-}
-function unitPanel(app, u) {
-  const s = app.s, civ = s.civs[u.civ], mine = u.civ === s.playerId;
-  const U = UNITS[u.type];
-  const t = tileAt(s, u.x, u.y);
-  let h = `<h3><span class="sw" style="background:${civ.color}"></span>${esc(unitName(s, u))}</h3>
-    <p class="muted">${esc(civ.nome)}${u.vet ? ' · veterana' : ''}</p>
-    <table class="kv">
-    <tr><td>Força</td><td>${unitStrength(s, u).toFixed(1)}${isMilitary(u) ? ` <small class="muted">(defendendo aqui: ${defenseStrength(s, u).toFixed(1)})</small>` : ''}</td></tr>
-    <tr><td>Vida</td><td>${Math.round(u.hp)}%</td></tr>
-    <tr><td>Movimento</td><td>${u.mov} / ${U.mov}</td></tr>
-    <tr><td>Terreno</td><td>${TERRAINS[t.t].nome}</td></tr></table>`;
-  const stack = unitsAt(s, u.x, u.y).filter(v => v.civ === u.civ);
-  if (stack.length > 1) h += `<p class="muted">Pilha: ${stack.map(v => `<a data-act="selunit" data-id="${v.id}" class="${v === u ? 'on' : ''}">${esc(unitName(s, v))}</a>`).join(', ')}</p>`;
-  if (!mine) return h;
-  h += '<div class="btns">';
-  if (u.type === 'colono') {
-    const err = canFound(s, u);
-    h += `<button data-act="found" ${err ? 'disabled' : ''} title="${esc(err || '')}">Fundar cidade (B)</button>`;
-    if (err) h += `<p class="warn small">${esc(err)}</p>`;
-  }
-  if (u.type === 'agente') {
-    const targets = agentTargets(s, u);
-    if (!targets.length) h += '<p class="muted small">Leve o agente a até 2 tiles de uma cidade estrangeira para operações secretas (guerra fria).</p>';
-    for (const c of targets) {
-      const tc = s.civs[c.civ];
-      h += `<p class="small"><b>${esc(c.nome)}</b> (${esc(tc.nome)})</p>`;
-      for (const [op, O] of Object.entries(SECRET_OPS)) {
-        if (op === 'assassinar' && !tc.commander.alive) continue;
-        h += `<button data-act="op" data-op="${op}" data-city="${c.id}" ${u.mov <= 0 ? 'disabled' : ''} title="${esc(O.desc)}">${O.nome} · ${Math.round(opChance(s, s.civs[u.civ], tc, op) * 100)}%</button>`;
-      }
-    }
-  }
-  if (u.type === 'trabalhador') {
-    h += '</div>';
-    if (u.work) {
-      const I = IMPROVEMENTS[u.work.imp];
-      h += `<div class="queue"><b>Construindo:</b> ${esc(I.nome)}<br>${bar((u.work.total - u.work.left) / u.work.total * 100, '#e6b422')} faltam ${u.work.left} turno(s)
-        <div class="btns"><button data-act="cancelwork">Cancelar obra</button></div></div>`;
-    } else {
-      const opts = improvementOptions(s, u);
-      const tt = tileAt(s, u.x, u.y);
-      if (opts.length) {
-        h += '<h4>Construir aqui</h4><div class="list">';
-        for (const id of opts) {
-          const I = IMPROVEMENTS[id];
-          h += `<a data-act="improve" data-imp="${id}" class="${u.mov <= 0 ? 'off' : ''}">${esc(I.nome)}${tt.imp ? ` <small class="warn">(substitui ${esc(IMPROVEMENTS[tt.imp].nome)})</small>` : ''}<small>${esc(I.desc)} · ${I.turnos} turnos</small></a>`;
-        }
-        h += '</div>';
-        if (u.mov <= 0) h += '<p class="muted small">Sem movimento: começa a obra no próximo turno.</p>';
-      } else {
-        h += `<p class="muted small">${tt.owner !== u.civ ? 'Só dá para construir no território do seu povo.' : tt.imp ? `Já há uma ${esc(IMPROVEMENTS[tt.imp].nome)} aqui.` : 'Nada para construir neste terreno.'} Leve os trabalhadores a uma floresta (serraria), colina (pedreira), planície (fazenda) ou recurso (mina, pasto).</p>`;
-      }
-    }
-    h += '<div class="btns">';
-  }
-  if (canPillage(s, u)) h += '<button data-act="pillage" title="Destrói a melhoria inimiga e leva ouro e materiais">Saquear melhoria</button>';
-  if (isMilitary(u)) h += `<button data-act="fortify">${u.fortified ? 'Fortificada ✓' : 'Fortificar (F)'}</button>`;
-  if (u.path) h += '<button data-act="cancelpath">Cancelar rota</button>';
-  h += '<button data-act="skip">Pular turno</button><button data-act="disband" class="danger">Dispensar</button></div>';
-  return h;
-}
-function cityPanel(app, c) {
-  const s = app.s, civ = s.civs[c.civ];
-  const y = cityYields(s, c);
-  const surplus = y.food - y.upkeep;
-  const need = growthNeed(c);
-  let h = `<h3>${c.capital ? '★ ' : ''}${esc(c.nome)}</h3>
-    <table class="kv">
-      <tr><td>População</td><td>${c.pop} <small class="muted">(${Math.floor(c.food)}/${need} comida, ${surplus >= 0 ? '+' : ''}${surplus.toFixed(1)}/t)</small></td></tr>
-      <tr><td>Produção</td><td>${y.prod.toFixed(1)}/turno</td></tr>
-      <tr><td>Ouro</td><td>${y.gold.toFixed(1)}/turno</td></tr>
-      <tr><td>Materiais</td><td>${Object.entries(y.mat).filter(([, v]) => v).map(([k, v]) => `<span class="mc">${matIcon(k)}+${v}</span>`).join(' ')}</td></tr>
-      <tr><td>Defesa</td><td>${cityStrength(s, c).toFixed(1)} · muralhas ${Math.round(c.hp)}%</td></tr>
-      ${c.servos ? '<tr><td colspan=2 class="warn small">População escravizada (+2 produção)</td></tr>' : ''}
-      ${c.rebanho ? '<tr><td colspan=2 class="small">Rebanho de sangue: sacia a Fome</td></tr>' : ''}
-      ${c.racaOriginal !== civ.race ? `<tr><td colspan=2 class="small muted">Povo original: ${RACES[c.racaOriginal].nome}</td></tr>` : ''}
-    </table>`;
-  if (c.queue) {
-    const cost = itemCost(s, civ, c.queue);
-    const name = c.queue.kind === 'unit' ? unitTypeName(civ, c.queue.id) : BUILDINGS[c.queue.id].nome;
-    const turns = y.prod > 0 ? Math.max(1, Math.ceil((cost - c.prodStore) / y.prod)) : '∞';
-    const bc = buyCost(s, civ, c);
-    const miss = missingMat(civ, c.queue);
-    const missTxt = Object.entries(miss).map(([k, v]) => `${matIcon(k)}${v}`).join(' ');
-    h += `<div class="queue"><b>Produzindo:</b> ${esc(name)}<br>${bar(c.prodStore / cost * 100, '#e6b422')} ${Math.floor(c.prodStore)}/${cost} · ${turns} turno(s)
-      ${Object.keys(itemMat(c.queue)).length ? `<br><small>Materiais: ${matCostHtml(civ, itemMat(c.queue))}</small>` : ''}
-      ${missTxt ? `<p class="warn small">Faltam ${missTxt} — ${c.blocked ? 'a obra está PARADA.' : 'vai parar quando a produção terminar.'} Compre no painel de Recursos ou faça uma melhoria que produza.</p>` : ''}
-      <div class="btns"><button data-act="buy" ${civ.gold < bc || missTxt ? 'disabled' : ''} title="${missTxt ? 'Faltam materiais' : ''}">Comprar agora (${bc} ◉)</button><button data-act="resources">Recursos</button></div></div>`;
-  } else h += '<p class="warn">Sem produção! A produção está virando ouro (50%).</p>';
-  h += '<h4>Treinar</h4><div class="list">';
-  for (const id of availableUnits(s, civ)) {
-    const U = UNITS[id];
-    const cost = itemCost(s, civ, { kind: 'unit', id });
-    const t = y.prod > 0 ? Math.ceil(Math.max(0, cost - c.prodStore) / y.prod) : '∞';
-    const str = id === 'elite' ? `força ${(UNITS[bestTier(civ)].str * factionOf(civ).elite.mult).toFixed(0)}` : U.tipo === 'militar' ? `força ${U.str}`
-      : U.tipo === 'colono' ? 'funda cidades (-1 pop)' : U.tipo === 'trabalhador' ? 'constrói fazendas, minas, serrarias...' : 'guerra fria';
-    h += `<a data-act="build" data-kind="unit" data-id="${id}" class="${c.queue?.id === id ? 'on' : ''}">${esc(unitTypeName(civ, id))}<small>${str} · ${cost} prod · ${t}t ${matCostHtml(civ, U.mat)}</small></a>`;
-  }
-  h += '</div><h4>Construir</h4><div class="list">';
-  for (const id of availableBuildings(s, civ, c)) {
-    const B = BUILDINGS[id];
-    const t = y.prod > 0 ? Math.ceil(Math.max(0, B.custo - c.prodStore) / y.prod) : '∞';
-    h += `<a data-act="build" data-kind="building" data-id="${id}" class="${c.queue?.id === id ? 'on' : ''}">${esc(B.nome)}<small>${esc(B.desc)} · ${B.custo} prod · ${t}t ${matCostHtml(civ, B.mat)}</small></a>`;
-  }
-  h += '</div>';
-  if (c.buildings.length) h += `<h4>Construções</h4><p class="small">${c.buildings.map(b => esc(BUILDINGS[b].nome)).join(' · ')}</p>`;
-  return h;
-}
-function foreignCityPanel(app, c) {
-  const s = app.s, civ = s.civs[c.civ], p = s.civs[s.playerId];
-  return `<h3><span class="sw" style="background:${civ.color}"></span>${esc(c.nome)}</h3>
-    <p>${esc(civ.nome)} · ${RACES[civ.race].nome}</p>
-    <table class="kv"><tr><td>População</td><td>${c.pop}</td></tr>
-    <tr><td>Defesa</td><td>${cityStrength(s, c).toFixed(1)} · muralhas ${Math.round(c.hp)}%</td></tr>
-    <tr><td>Relação</td><td>${STATUS_LABEL[p.diplo[civ.id]]} · ${relationLabel(p.rel[civ.id])}</td></tr></table>
-    <div class="btns"><button data-act="diplo">Diplomacia</button></div>`;
-}
-function tilePanel(app, x, y) {
-  const s = app.s, t = tileAt(s, x, y);
-  if (!s.vis[y * s.w + x]) return '<h3>Desconhecido</h3><p class="muted">Explore para revelar.</p>';
-  const yy = tileYield(t);
-  const R = t.res ? RESOURCES[t.res] : null;
-  const imps = Object.keys(IMPROVEMENTS).filter(id => IMPROVEMENTS[id].ok(t) && id !== t.imp);
-  const matTxt = Object.entries(yy.mat).map(([k, v]) => `<span class="mc">${matIcon(k)}+${v}</span>`).join(' ');
-  return `<h3>${TERRAINS[t.t].nome}</h3>
-    <p>Comida ${yy.f} · Produção ${yy.p} · Ouro ${yy.g}${matTxt ? ` · ${matTxt}` : ''}</p>
-    ${t.imp ? `<p><b>${esc(IMPROVEMENTS[t.imp].nome)}</b> <small class="muted">${esc(IMPROVEMENTS[t.imp].desc)}</small></p>` : ''}
-    ${imps.length && t.owner === s.playerId ? `<p class="small muted">Trabalhadores podem construir: ${imps.map(id => esc(IMPROVEMENTS[id].nome)).join(', ')}</p>` : ''}
-    ${TERRAINS[t.t].defesa ? `<p class="small">Defesa ${TERRAINS[t.t].defesa > 0 ? '+' : ''}${Math.round(TERRAINS[t.t].defesa * 100)}%</p>` : ''}
-    ${R ? `<p><b style="color:${R.cor}">${R.nome}</b> <small class="muted">(${R.tier === 'endgame' ? 'raro — fim de jogo' : R.tier === 'avancado' ? 'estratégico' : 'básico'})</small>${R.efeito ? `<br><small>${esc(R.efeito)}</small>` : ''}</p>` : ''}
-    <p class="muted">${t.owner >= 0 ? `Território de ${esc(s.civs[t.owner].nome)}` : 'Terra livre'}</p>`;
-}
-
 // ------------------------------------------------------------ conselheiro
 // Sempre diz o próximo passo. Clicar numa dica leva até o lugar certo.
 export function renderAdvisor(app) {
@@ -230,8 +45,6 @@ export function renderAdvisor(app) {
     const c = units.find(u => u.type === 'colono');
     if (c) tips.push({ t: 'Selecione os <b>Colonos</b> e aperte <kbd>B</kbd> para fundar sua primeira cidade.', a: `unit:${c.id}` });
   }
-  const idle = cities.filter(c => !c.queue);
-  if (idle.length) tips.push({ t: `<b>${esc(idle[0].nome)}</b> está sem produção. Clique aqui para escolher.`, a: `city:${idle[0].id}` });
   const blocked = cities.find(c => c.queue && Object.keys(missingMat(p, c.queue)).length && (c.blocked || c.prodStore > 0));
   if (blocked) {
     const miss = Object.entries(missingMat(p, blocked.queue)).map(([k, v]) => `${matIcon(k)}${v}`).join(' ');
@@ -243,8 +56,6 @@ export function renderAdvisor(app) {
   }
   const unworked = s.tiles.find(t => t.owner === p.id && t.res && ['ferro', 'cristal', 'obsidiana', 'cavalos', 'veu'].includes(t.res) && !t.imp);
   if (unworked && workers.length) tips.push({ t: `Há <b>${esc(RESOURCES[unworked.res].nome)}</b> no seu território sem melhoria. Mande trabalhadores para lá.` });
-  const waiting = units.filter(u => u.mov > 0 && !u.fortified && !u.path);
-  if (waiting.length && cities.length) tips.push({ t: `${waiting.length} unidade(s) esperando ordens. Clique ou aperte <kbd>N</kbd>.`, a: 'next' });
   const wars = enemiesOf(s, p);
   if (wars.length) tips.push({ t: `Em guerra com <b>${esc(wars[0].nome)}</b>${wars.length > 1 ? ` e mais ${wars.length - 1}` : ''}. Deixe uma tropa em cada cidade.` });
   if (cities.length && cities.length < 3 && !units.some(u => u.type === 'colono') && !cities.some(c => c.queue?.id === 'colono')) {
@@ -252,21 +63,14 @@ export function renderAdvisor(app) {
     tips.push(big ? { t: `Expanda: produza <b>Colonos</b> em ${esc(big.nome)}.`, a: `city:${big.id}` } : { t: 'Sua cidade precisa de 2 de população para fazer Colonos. Um <b>Celeiro</b> ajuda.' });
   }
   if (s.turn > 6 && !p.met.size) tips.push({ t: 'Explore: mande um guerreiro para as áreas escuras do mapa para achar outros povos.' });
-  const near = factionScores(p).find(f => f.id !== p.faction && f.eraOk && f.score >= f.limiar * 0.7);
+  const near = factionScores(p).find(f => f.id !== p.faction && f.eraOk && f.score >= f.limiar * 0.7 && f.score < f.limiar);
   if (near) tips.push({ t: `Sua sociedade está perto de virar <b>${esc(FACTIONS[near.id].nome)}</b> (${Math.round(near.score / near.limiar * 100)}%).`, a: 'soc' });
-  if (!tips.length) tips.push({ t: 'Tudo em ordem. Aperte <kbd>Enter</kbd> para passar o turno.' });
+  if (!tips.length) { el.innerHTML = ''; return; }
   const closed = el.classList.contains('closed');
   el.innerHTML = `<div class="adv-h">Conselheiro <span>${closed ? '▸' : '▾'}</span></div>`
-    + tips.slice(0, 4).map(x => `<div class="adv ${x.a ? 'click' : ''}" data-a="${x.a || ''}">${x.t}</div>`).join('');
+    + tips.slice(0, 3).map(x => `<div class="adv ${x.a ? 'click' : ''}" data-a="${x.a || ''}">${x.t}</div>`).join('');
   el.querySelector('.adv-h').addEventListener('click', () => { el.classList.toggle('closed'); renderAdvisor(app); });
   el.querySelectorAll('.adv.click').forEach(d => d.addEventListener('click', () => app.advisor(d.dataset.a)));
-}
-
-// ------------------------------------------------------------ feed
-export function renderFeed(app) {
-  const s = app.s;
-  const items = s.feed.filter(f => f.turn >= s.turn - 1).slice(-7);
-  $('feed').innerHTML = items.map(f => `<div class="fi ${f.tipo}">${esc(f.msg)}</div>`).join('');
 }
 
 // ------------------------------------------------------------ janelas

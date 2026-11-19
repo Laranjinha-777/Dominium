@@ -7,7 +7,8 @@ import { RACES, BUILDINGS } from '../src/data.js';
 const turns = Number(process.argv[2] || 200);
 const seed = process.argv[3] || 'teste';
 const opp = Number(process.argv[4] || 4);
-const s = createGame({ race: 'humanos', nome: 'Teste', seed, size: 'medio', opponents: opp, allAI: true });
+const size = process.argv[5] || 'medio';
+const s = createGame({ race: 'humanos', nome: 'Teste', seed, size, opponents: opp, allAI: true });
 const t0 = Date.now();
 const report = () => {
   for (const c of s.civs) {

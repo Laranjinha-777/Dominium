@@ -1,31 +1,32 @@
 // Ponto de entrada: tela inicial, entrada do jogador e cola entre regras e interface.
-import { RACES, MAP_SIZES, UNITS } from './data.js';
+import { RACES, MAP_SIZES, UNITS, MAX_RIVALS, BUILDINGS } from './data.js';
 import {
   createGame, unitsAt, unitsOf, citiesOf, cityAt, cityById, tileAt, dist, isMilitary, reachable, findPath, stepAlong,
   attack, attackTargetCiv, canFound, foundCity, killUnit, purgeDead, checkElimination, updateVisibility, checkVictory,
   resolveEvent, declareWar, makeTruce, makePact, aiAcceptsTruce, aiAcceptsPact, giveGift, secretOp, buyItem,
-  cityYields, previewAttack, unitName, N8, clamp, STATUS_LABEL, computeMetrics, moveCost,
-  tradeMat, startImprovement, pillage, canPillage, improvementOptions,
+  cityYields, previewAttack, unitName, N8, clamp, STATUS_LABEL, computeMetrics, moveCost, itemCost, growthNeed,
+  tradeMat, startImprovement, pillage, canPillage, improvementOptions, yearOf,
 } from './game.js';
 import { endTurn } from './turn.js';
 import { Renderer } from './render.js';
-import { loadAssets, unitSprite } from './sprites.js';
+import { loadAssets, unitSprite, buildingIcon } from './sprites.js';
 import {
-  renderTop, renderSide, renderFeed, renderAdvisor, processQueue, openSociety, openResources, openDiplomacy, openChronicle, showEnd,
-  modal, modalOpen, choice, info, esc,
+  renderAdvisor, processQueue, openSociety, openResources, openDiplomacy, openChronicle, showEnd,
+  modalOpen, choice, info, esc,
 } from './ui.js';
+import { renderTop, renderUnitPanel, renderSide, renderNotifs, renderActionButton, pendingAction, waitingUnits } from './hud.js';
 import { playBattle, playSpy, scenesEnabled, setScenesEnabled } from './scenes.js';
 
+const $ = id => document.getElementById(id);
 const sceneOpen = () => !!document.querySelector('.scene-back');
 const mouse = { x: 0, y: 0 };
-
-const $ = id => document.getElementById(id);
 
 // ------------------------------------------------------------ tela inicial
 function setupScreen() {
   const races = Object.entries(RACES);
   let race = 'humanos';
   const el = $('setup');
+  const rivalOpts = def => Array.from({ length: MAX_RIVALS }, (_, i) => i + 1).map(n => `<option ${n === def ? 'selected' : ''}>${n}</option>`).join('');
   el.innerHTML = `<div class="setup-box">
     <h1>DOMINIUM</h1><p class="sub">Da tribo à metrópole. Ninguém escolhe sua ideologia — ela nasce das suas escolhas.</p>
     <div class="races">${races.map(([id, R]) => `<button class="race ${id === race ? 'on' : ''}" data-race="${id}">
@@ -34,11 +35,11 @@ function setupScreen() {
     <div class="form">
       <label>Nome do povo <input id="f-nome" maxlength="28" placeholder="(automático)"></label>
       <label>Mapa <select id="f-size">${Object.entries(MAP_SIZES).map(([k, v]) => `<option value="${k}" ${k === 'medio' ? 'selected' : ''}>${v.nome} (${v.w}x${v.h})</option>`).join('')}</select></label>
-      <label>Rivais <select id="f-opp">${[1, 2, 3, 4, 5].map(n => `<option ${n === 4 ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <label>Rivais <select id="f-opp">${rivalOpts(MAP_SIZES.medio.civs)}</select></label>
       <label>Semente <input id="f-seed" placeholder="aleatória"></label>
     </div>
     <button class="start" id="f-start">Começar</button>
-    <p class="muted small">Protótipo · arte provisória gerada por código (substituível pela sua pixel art em /assets)</p></div>`;
+    <p class="muted small">Arte provisória gerada por código (substituível pela sua pixel art em /assets)</p></div>`;
   const desc = () => { $('race-desc').textContent = RACES[race].desc; };
   el.querySelectorAll('canvas[data-sprite]').forEach(c => {
     const g = c.getContext('2d');
@@ -50,6 +51,7 @@ function setupScreen() {
     el.querySelectorAll('.race').forEach(x => x.classList.toggle('on', x === b));
     desc();
   }));
+  $('f-size').addEventListener('change', () => { $('f-opp').innerHTML = rivalOpts(MAP_SIZES[$('f-size').value].civs); });
   desc();
   $('f-start').addEventListener('click', () => {
     const opts = { race, nome: $('f-nome').value, size: $('f-size').value, opponents: Number($('f-opp').value), seed: $('f-seed').value };
@@ -64,8 +66,10 @@ function start(opts) {
   const s = createGame(opts);
   const renderer = new Renderer($('map'), $('minimap'));
   app = {
-    s, renderer, sel: null, overlay: {}, confirmedIdleTurn: -1,
+    s, renderer, sel: null, overlay: {}, cityTab: 'unit',
     refresh, action, resolveEvent: onResolveEvent, answerProposal, diplomacy, gameOver, advisor, toast,
+    openResources: () => openResources(app),
+    goTo: (x, y) => { renderer.panTo(x, y); const c = cityAt(s, x, y); if (c && c.civ === s.playerId) select({ kind: 'city', id: c.id }); },
     trade: (k, q) => { const err = tradeMat(s, s.civs[s.playerId], k, q); refresh(); return err; },
   };
   window.__dominium = s; window.__app = app; // útil para depurar no console (F12)
@@ -77,21 +81,24 @@ function start(opts) {
   const settler = unitsOf(s, s.playerId).find(u => u.type === 'colono');
   if (settler) select({ kind: 'unit', id: settler.id });
   refresh();
-  info('O Começo', `<p class="ev">Seu povo, <b>${esc(p.nome)}</b>, não passa de um bando de ${RACES[p.race].nome.toLowerCase()} ao redor de uma fogueira.</p>
-    <p>Funde sua primeira cidade com os <b>colonos</b> (tecla <kbd>B</kbd>). Explore, cresça e enfrente os eventos: cada escolha empurra sua sociedade para um caminho — fé, razão, sangue, comércio... ou o Caos.</p>
-    <p class="muted">Vitória: derrotar todos os outros povos, ou firmar Pactos de Paz com todos os que restarem.</p>
-    <p class="muted">Perdido? O <b>Conselheiro</b> no canto superior esquerdo mostra o próximo passo, e o botão <b>?</b> explica tudo.</p>`);
+  info('O Começo', `<p class="ev">${yearOf(1)}. Seu povo, <b>${esc(p.nome)}</b>, não passa de um bando de ${RACES[p.race].nome.toLowerCase()} ao redor de uma fogueira.
+    Há ${s.civs.length - 1} outros povos espalhados por este mundo.</p>
+    <p><b>Siga o botão grande no canto inferior direito.</b> Ele sempre diz o que fazer: fundar, escolher produção, dar ordens às unidades e, por fim, passar o turno (<kbd>Enter</kbd>).</p>
+    <p>Comece fundando sua capital com os <b>Colonos</b> (<kbd>B</kbd>). Clique direito no mapa para mover.</p>
+    <p class="muted">Cada escolha em eventos empurra sua sociedade para um caminho — fé, razão, sangue, comércio... ou o Caos.</p>`);
   requestAnimationFrame(loop);
 }
 
 function loop() {
   const s = app.s, r = app.renderer;
   const sp = 12 + r.cam.zoom * 3;
-  if (!modalOpen() && !isTyping()) {
-    if (keys.has('a') || keys.has('arrowleft')) r.cam.x -= sp;
-    if (keys.has('d') || keys.has('arrowright')) r.cam.x += sp;
-    if (keys.has('w') || keys.has('arrowup')) r.cam.y -= sp;
-    if (keys.has('s') || keys.has('arrowdown')) r.cam.y += sp;
+  if (!modalOpen() && !isTyping() && !sceneOpen()) {
+    let moved = false;
+    if (keys.has('a') || keys.has('arrowleft')) { r.cam.x -= sp; moved = true; }
+    if (keys.has('d') || keys.has('arrowright')) { r.cam.x += sp; moved = true; }
+    if (keys.has('w') || keys.has('arrowup')) { r.cam.y -= sp; moved = true; }
+    if (keys.has('s') || keys.has('arrowdown')) { r.cam.y += sp; moved = true; }
+    if (moved) r.camTarget = null;
   }
   r.draw(s, app.overlay);
   requestAnimationFrame(loop);
@@ -102,7 +109,29 @@ function selUnit() {
   if (app.sel?.kind !== 'unit') return null;
   return app.s.units.find(u => u.id === app.sel.id && !u.dead) || null;
 }
-function select(sel) { app.sel = sel; refresh(); }
+function select(sel) {
+  if (sel?.kind === 'city' && app.sel?.kind === 'city' && app.sel.id !== sel.id) app.cityTab = 'unit';
+  app.sel = sel;
+  refresh();
+}
+
+// dados dos banners das cidades do jogador (produção e crescimento)
+function bannerInfo() {
+  const s = app.s, p = s.civs[s.playerId];
+  const m = new Map();
+  for (const c of citiesOf(s, p.id)) {
+    const y = cityYields(s, c);
+    let icon = null, turns = '', prod = 0;
+    if (c.queue) {
+      icon = c.queue.kind === 'unit' ? unitSprite(c.queue.id, p.color, p.race) : buildingIcon(c.queue.id, BUILDINGS[c.queue.id]);
+      const cost = itemCost(s, p, c.queue);
+      turns = y.prod > 0 ? String(Math.max(1, Math.ceil((cost - c.prodStore) / y.prod))) : '∞';
+      prod = c.prodStore / cost;
+    }
+    m.set(c.id, { icon, turns, idle: !c.queue, prod, grow: c.food / growthNeed(c) });
+  }
+  return m;
+}
 
 function refresh() {
   const s = app.s;
@@ -124,11 +153,13 @@ function refresh() {
     const c = cityById(s, app.sel.id);
     if (c && c.civ === s.playerId) ov.workedTiles = cityYields(s, c).worked;
   }
+  ov.banners = bannerInfo();
   app.overlay = ov;
   $('tip').style.display = 'none';
-  renderTop(app); renderSide(app); renderFeed(app); renderAdvisor(app);
-  document.documentElement.style.setProperty('--top', `${$('topbar').offsetHeight + 8}px`);
-  $('btn-scenes').textContent = `Cenas: ${scenesEnabled() ? 'ligadas' : 'desligadas'}`;
+  renderTop(app); renderSide(app); renderUnitPanel(app); renderNotifs(app); renderAdvisor(app); renderActionButton(app);
+  document.documentElement.style.setProperty('--top', `${$('topbar').offsetHeight + 6}px`);
+  $('btn-scenes').textContent = scenesEnabled() ? '🎬' : '🎬✖';
+  $('btn-scenes').title = `Cenas de batalha, duelo e espionagem: ${scenesEnabled() ? 'ligadas' : 'desligadas'}`;
 }
 
 // ------------------------------------------------------------ entrada
@@ -145,12 +176,12 @@ function bindInput() {
     if (down) {
       const dx = e.clientX - down.x, dy = e.clientY - down.y;
       if (Math.abs(dx) + Math.abs(dy) > 6) dragged = true;
-      if (dragged) { r.cam.x = down.cx - dx; r.cam.y = down.cy - dy; }
+      if (dragged) { r.camTarget = null; r.cam.x = down.cx - dx; r.cam.y = down.cy - dy; }
     }
     if (e.target === cv) {
       const [tx, ty] = r.screenToTile(e.clientX, e.clientY);
       if (!r.hover || r.hover[0] !== tx || r.hover[1] !== ty) { r.hover = [tx, ty]; onHover(tx, ty); }
-    }
+    } else if ($('tip').style.display === 'block') $('tip').style.display = 'none';
   });
   window.addEventListener('mouseup', e => {
     if (down && !dragged && e.target === cv && e.button === 0) {
@@ -164,11 +195,11 @@ function bindInput() {
     const [tx, ty] = r.screenToTile(e.clientX, e.clientY);
     onOrder(tx, ty);
   });
-  cv.addEventListener('wheel', e => { e.preventDefault(); r.setZoom(r.cam.zoom + (e.deltaY < 0 ? 1 : -1), e.clientX, e.clientY); }, { passive: false });
+  cv.addEventListener('wheel', e => { e.preventDefault(); r.camTarget = null; r.setZoom(r.cam.zoom + (e.deltaY < 0 ? 1 : -1), e.clientX, e.clientY); }, { passive: false });
   $('minimap').addEventListener('click', e => {
     const rect = e.target.getBoundingClientRect();
-    const sc = r.mmScale || 2;
-    r.centerOn((e.clientX - rect.left) / sc, (e.clientY - rect.top) / sc);
+    const sc = (r.mmScale || 2) * (rect.width / e.target.width);
+    r.panTo((e.clientX - rect.left) / sc, (e.clientY - rect.top) / sc);
   });
   window.addEventListener('keydown', e => {
     if (isTyping()) return;
@@ -176,10 +207,12 @@ function bindInput() {
     keys.add(k);
     if (sceneOpen()) return;
     if (modalOpen()) { if (k === 'escape') { const x = document.querySelector('.modal .x'); x && x.click(); } return; }
-    if (k === 'enter') onEndTurn();
+    if (k === 'enter') { e.preventDefault(); e.shiftKey ? onEndTurn() : onAction(); }
+    else if (k === ' ') { e.preventDefault(); action('skip'); }
     else if (k === 'n') nextUnit();
     else if (k === 'b') action('found');
     else if (k === 'f') action('fortify');
+    else if (k === 'delete') action('disband');
     else if (k === 'escape') select(null);
     else if (k === 'f9') { app.overlay.revealAll = !app.overlay.revealAll; refresh(); }
     else if (k === '+' || k === '=') r.setZoom(r.cam.zoom + 1);
@@ -187,12 +220,12 @@ function bindInput() {
   });
   window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
   window.addEventListener('blur', () => keys.clear());
-  $('btn-end').addEventListener('click', onEndTurn);
+  $('btn-action').addEventListener('click', onAction);
+  $('btn-force').addEventListener('click', onEndTurn);
   $('btn-diplo').addEventListener('click', () => openDiplomacy(app));
   $('btn-soc').addEventListener('click', () => openSociety(app));
   $('btn-log').addEventListener('click', () => openChronicle(app));
-  $('btn-next').addEventListener('click', () => nextUnit());
-  $('btn-scenes').addEventListener('click', () => { setScenesEnabled(!scenesEnabled()); refresh(); });
+  $('btn-scenes').addEventListener('click', () => { setScenesEnabled(!scenesEnabled()); refresh(); toast(`Cenas ${scenesEnabled() ? 'ligadas' : 'desligadas'}.`); });
   $('btn-help').addEventListener('click', showHelp);
   $('btn-res').addEventListener('click', () => openResources(app));
 }
@@ -200,16 +233,16 @@ function bindInput() {
 function showHelp() {
   info('Como jogar', `
     <ol class="help">
-      <li><b>Funde cidades.</b> Selecione os Colonos e aperte <kbd>B</kbd>.</li>
-      <li><b>Escolha a produção.</b> Clique numa cidade: treine unidades ou construa prédios. Cidades paradas mostram um <b style="color:#ffcc00">!</b>.</li>
-      <li><b>Mova com o clique direito.</b> A área clara mostra até onde a unidade vai neste turno; o cursor diz quantos turnos leva.</li>
-      <li><b>Ataque com o clique direito</b> num inimigo. O cursor mostra se a luta é vantajosa, equilibrada ou arriscada. A batalha aparece como uma cena.</li>
-      <li><b>Responda aos eventos.</b> Cada escolha empurra sua sociedade para um caminho (Fé, Razão, Sangue, Caos...). Alguns viram <b>duelos</b> que você luta de verdade: golpe forte vence finta, finta vence defesa, defesa vence golpe forte. Observe o que o inimigo faz antes — mas ele pode blefar.</li>
-      <li><b>Junte materiais.</b> Madeira, pedra e ferro pagam prédios e tropas. Treine <b>Trabalhadores</b> e construa serrarias, pedreiras e minas. Falta algo? Compre no painel <b>Recursos</b>.</li>
-      <li><b>Espione</b> com Agentes (era Chefatura): leve-os perto de uma cidade estrangeira para assassinar, sabotar ou incitar revolta.</li>
-      <li><b>Aperte Enter</b> para passar o turno. O <b>Conselheiro</b> (canto superior esquerdo) sempre diz o próximo passo.</li>
+      <li><b>Siga o botão de ação</b> (canto inferior direito, ou <kbd>Enter</kbd>). Ele leva você à próxima coisa que precisa de atenção — uma cidade sem produção, uma unidade sem ordens — e, quando não há mais nada, passa o turno.</li>
+      <li><b>Funde cidades</b> com Colonos (<kbd>B</kbd>). Os banners mostram população, o que a cidade produz e em quantos turnos.</li>
+      <li><b>Cidade:</b> clique nela para ver o rendimento de cada tile e escolher o que treinar ou construir (abas <i>Treinar</i> e <i>Construir</i>).</li>
+      <li><b>Unidades:</b> clique esquerdo seleciona, <b>clique direito move ou ataca</b>. O painel no canto inferior esquerdo mostra as ações. <kbd>Espaço</kbd> pula, <kbd>F</kbd> fortifica.</li>
+      <li><b>Combate:</b> passe o mouse sobre um inimigo para ver se a luta é vantajosa. A batalha aparece como cena.</li>
+      <li><b>Materiais:</b> madeira, pedra e ferro pagam prédios e tropas. Trabalhadores constroem serrarias, pedreiras e minas. Falta algo? Botão <b>Recursos</b>.</li>
+      <li><b>Eventos</b> moldam sua sociedade (Fé, Razão, Sangue, Caos...). Alguns viram <b>duelos</b>: golpe forte vence finta, finta vence defesa, defesa vence golpe forte.</li>
+      <li><b>Notificações</b> aparecem acima do botão de ação; clique para ir até o lugar.</li>
     </ol>
-    <p class="muted">Vitória: derrotar todos os povos, ou ter Pacto de Paz com todos os que restarem (botão Diplomacia).</p>`);
+    <p class="muted">Vitória: derrotar todos os povos, ou ter Pacto de Paz com todos os que restarem (Diplomacia). <kbd>Shift+Enter</kbd> passa o turno mesmo com pendências.</p>`);
 }
 
 function advisor(a) {
@@ -220,10 +253,28 @@ function advisor(a) {
     const obj = kind === 'unit' ? s.units.find(u => u.id === Number(id)) : cityById(s, Number(id));
     if (!obj) return;
     select({ kind, id: obj.id });
-    app.renderer.centerOn(obj.x, obj.y);
+    app.renderer.panTo(obj.x, obj.y);
   } else if (kind === 'next') nextUnit();
   else if (kind === 'soc') openSociety(app);
   else if (kind === 'res') openResources(app);
+}
+
+// ------------------------------------------------------------ fluxo de turno estilo Civ
+function onAction() {
+  if (modalOpen() || sceneOpen() || app.s.over) return;
+  const a = pendingAction(app.s);
+  if (a.kind === 'city') { app.cityTab = 'unit'; select({ kind: 'city', id: a.city.id }); app.renderer.panTo(a.city.x, a.city.y); }
+  else if (a.kind === 'unit') { select({ kind: 'unit', id: a.unit.id }); app.renderer.panTo(a.unit.x, a.unit.y); }
+  else onEndTurn();
+}
+// depois de uma ordem que esgota a unidade, pula para a próxima pendência (como no Civ)
+function autoAdvance() {
+  const u = selUnit();
+  if (u && u.civ === app.s.playerId && (u.mov > 0 && !u.fortified && !u.work)) return;
+  const a = pendingAction(app.s);
+  if (a.kind === 'unit') { select({ kind: 'unit', id: a.unit.id }); app.renderer.panTo(a.unit.x, a.unit.y); }
+  else if (a.kind === 'city') { select({ kind: 'city', id: a.city.id }); app.renderer.panTo(a.city.x, a.city.y); }
+  else if (u) select(null);
 }
 
 // dica que segue o cursor dizendo o que o clique vai fazer
@@ -279,9 +330,11 @@ function onClick(x, y) {
   const here = unitsAt(s, x, y);
   const mine = here.filter(u => u.civ === s.playerId);
   const cur = selUnit();
+  const c = cityAt(s, x, y);
+  // clicar na própria cidade abre a cidade; clicar de novo alterna para as unidades dela
+  if (c && c.civ === s.playerId && (!cur || !mine.includes(cur)) && app.sel?.kind !== 'city') return select({ kind: 'city', id: c.id });
   if (mine.length) {
     if (cur && mine.includes(cur)) {
-      const c = cityAt(s, x, y);
       const i = mine.indexOf(cur);
       if (i === mine.length - 1 && c && c.civ === s.playerId) return select({ kind: 'city', id: c.id });
       return select({ kind: 'unit', id: mine[(i + 1) % mine.length].id });
@@ -289,7 +342,6 @@ function onClick(x, y) {
     const pick = mine.find(u => u.mov > 0 && !u.fortified) || mine[0];
     return select({ kind: 'unit', id: pick.id });
   }
-  const c = cityAt(s, x, y);
   if (c && (s.vis[y * s.w + x] || app.overlay.revealAll)) return select({ kind: 'city', id: c.id });
   if (here.length && visible) return select({ kind: 'unit', id: here[0].id });
   select({ kind: 'tile', x, y });
@@ -304,12 +356,11 @@ async function onOrder(x, y) {
   if (tc >= 0) {
     if (!isMilitary(u)) return toast('Esta unidade não pode atacar.');
     if (dist(u.x, u.y, x, y) > 1) {
-      // aproxima-se e ataca se sobrar movimento
       const path = findPath(s, u, x, y, true);
       if (!path) return toast('Sem caminho até o alvo.');
       path.pop();
       u.path = path; stepAlong(s, u); u.path = null;
-      if (dist(u.x, u.y, x, y) > 1 || u.mov <= 0) return afterAction();
+      if (dist(u.x, u.y, x, y) > 1 || u.mov <= 0) return afterAction(true);
     }
     if (u.mov <= 0) return toast('Sem movimento restante.');
     if (p.diplo[tc] !== 'guerra') {
@@ -322,16 +373,16 @@ async function onOrder(x, y) {
     $('tip').style.display = 'none';
     const r = attack(s, u, x, y);
     if (r?.battle && scenesEnabled()) await playBattle(s, r.battle);
-    return afterAction();
+    return afterAction(true);
   }
   const path = findPath(s, u, x, y);
   if (!path) return toast('Não há caminho até lá.');
-  u.path = path; u.fortified = false;
+  u.path = path; u.fortified = false; u.sleep = false;
   stepAlong(s, u);
-  afterAction();
+  afterAction(true);
 }
 
-async function afterAction() {
+async function afterAction(advance = false) {
   const s = app.s;
   purgeDead(s);
   for (const c of s.civs) checkElimination(s, c, null);
@@ -341,40 +392,40 @@ async function afterAction() {
   if (app.sel?.kind === 'unit' && !selUnit()) app.sel = null;
   refresh();
   await processQueue(app);
+  if (advance) setTimeout(autoAdvance, 350); // deixa a animação de movimento aparecer
 }
 
 function nextUnit(quiet = false) {
   const s = app.s;
-  const list = unitsOf(s, s.playerId).filter(u => u.mov > 0 && !u.fortified && !u.path);
+  const list = waitingUnits(s);
   if (!list.length) { if (!quiet) toast('Nenhuma unidade aguardando ordens.'); else refresh(); return; }
   const cur = selUnit();
   const i = cur ? list.indexOf(cur) : -1;
   const u = list[(i + 1) % list.length];
   select({ kind: 'unit', id: u.id });
-  app.renderer.centerOn(u.x, u.y);
+  app.renderer.panTo(u.x, u.y);
 }
 
 async function onEndTurn() {
   const s = app.s;
   if (modalOpen() || sceneOpen() || s.over) return;
-  const idle = citiesOf(s, s.playerId).filter(c => !c.queue);
-  if (idle.length && app.confirmedIdleTurn !== s.turn) {
-    const i = await choice('Cidades ociosas', `${idle.map(c => c.nome).join(', ')} não está(ão) produzindo nada (a produção vira só 50% em ouro).`,
-      [{ label: 'Escolher produção' }, { label: 'Encerrar turno mesmo assim' }]);
-    if (i === 0) { select({ kind: 'city', id: idle[0].id }); app.renderer.centerOn(idle[0].x, idle[0].y); return; }
-    app.confirmedIdleTurn = s.turn;
-  }
-  $('btn-end').disabled = true;
-  await new Promise(r => setTimeout(r, 10));
+  $('btn-action').disabled = true;
+  $('btn-action').innerHTML = '<b>Os outros povos jogam...</b>';
+  await new Promise(r => setTimeout(r, 20));
   endTurn(s);
-  $('btn-end').disabled = false;
+  $('btn-action').disabled = false;
+  for (const u of unitsOf(s, s.playerId)) u.sleep = false;
   if (app.sel?.kind === 'unit' && !selUnit()) app.sel = null;
   refresh();
   await processQueue(app);
-  if (s.over) gameOver();
+  if (s.over) return gameOver();
+  // começa o turno já na primeira pendência
+  const a = pendingAction(s);
+  if (a.kind === 'unit') { select({ kind: 'unit', id: a.unit.id }); app.renderer.panTo(a.unit.x, a.unit.y); }
+  else if (a.kind === 'city') { select({ kind: 'city', id: a.city.id }); app.renderer.panTo(a.city.x, a.city.y); }
 }
 
-// ------------------------------------------------------------ ações do painel
+// ------------------------------------------------------------ ações dos painéis
 async function action(act, data = {}) {
   const s = app.s, p = s.civs[s.playerId];
   const u = selUnit();
@@ -386,21 +437,38 @@ async function action(act, data = {}) {
       if (err) return toast(err);
       const c = foundCity(s, p.id, u.x, u.y);
       killUnit(s, u);
+      app.cityTab = 'unit';
       select({ kind: 'city', id: c.id });
       return afterAction();
     }
-    case 'fortify': if (u && u.civ === p.id && isMilitary(u)) { u.fortified = !u.fortified; if (u.fortified) u.path = null; } break;
-    case 'skip': if (u && u.civ === p.id) { u.mov = 0; nextUnit(); } break;
+    case 'fortify':
+      if (u && u.civ === p.id && isMilitary(u)) { u.fortified = !u.fortified; if (u.fortified) { u.path = null; refresh(); return autoAdvance(); } }
+      break;
+    case 'skip': if (u && u.civ === p.id) { u.sleep = true; refresh(); return autoAdvance(); } break;
     case 'cancelpath': if (u) u.path = null; break;
     case 'selunit': select({ kind: 'unit', id: Number(data.id) }); return;
+    case 'close': select(null); return;
     case 'disband': {
       if (!u || u.civ !== p.id) return;
       const i = await choice('Dispensar unidade?', `${unitName(s, u)} será dispensada para sempre.`, [{ label: 'Dispensar' }, { label: 'Cancelar' }]);
-      if (i === 0) { killUnit(s, u); app.sel = null; return afterAction(); }
+      if (i === 0) { killUnit(s, u); app.sel = null; return afterAction(true); }
       return;
     }
-    case 'build': if (city && city.civ === p.id) city.queue = { kind: data.kind, id: data.id }; break;
-    case 'buy': if (city && city.queue) { if (!buyItem(s, p, city)) toast('Não foi possível comprar (ouro insuficiente ou cidade pequena demais para colonos).'); } break;
+    case 'build': {
+      if (!city || city.civ !== p.id) return;
+      const wasIdle = !city.queue;
+      city.queue = { kind: data.kind, id: data.id };
+      city.blocked = false;
+      refresh();
+      // como no Civ: escolheu a produção de uma cidade parada, vai para a próxima pendência
+      if (wasIdle) {
+        const a = pendingAction(s);
+        if (a.kind === 'city') { select({ kind: 'city', id: a.city.id }); app.renderer.panTo(a.city.x, a.city.y); }
+        else if (a.kind === 'unit') setTimeout(() => { select({ kind: 'unit', id: a.unit.id }); app.renderer.panTo(a.unit.x, a.unit.y); }, 500);
+      }
+      return;
+    }
+    case 'buy': if (city && city.queue) { if (!buyItem(s, p, city)) toast('Não foi possível comprar (ouro ou material insuficiente, ou cidade pequena demais para colonos).'); } break;
     case 'op': {
       if (!u || u.type !== 'agente' || u.mov <= 0) return;
       const c = cityById(s, Number(data.city));
@@ -410,7 +478,7 @@ async function action(act, data = {}) {
       if (!u.dead) u.mov = 0;
       if (scenesEnabled()) await playSpy(s, { civ: p, target, op: data.op, city: c, res });
       else await info(res.ok ? 'Operação bem-sucedida' : 'Operação fracassou', `<p class="ev">${esc(res.msg)}</p>`);
-      return afterAction();
+      return afterAction(true);
     }
     case 'diplo': openDiplomacy(app); return;
     case 'resources': openResources(app); return;
@@ -419,11 +487,11 @@ async function action(act, data = {}) {
       if (!improvementOptions(s, u).includes(data.imp)) return;
       if (u.mov <= 0) return toast('Sem movimento neste turno. Tente no próximo.');
       startImprovement(s, u, data.imp);
-      nextUnit(true);
-      break;
+      refresh();
+      return autoAdvance();
     }
     case 'cancelwork': if (u?.work) u.work = null; break;
-    case 'pillage': if (u && canPillage(s, u)) { pillage(s, u); return afterAction(); } return;
+    case 'pillage': if (u && canPillage(s, u)) { pillage(s, u); return afterAction(true); } return;
   }
   refresh();
 }

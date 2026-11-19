@@ -11,21 +11,27 @@
 <body>
   <canvas id="map"></canvas>
   <div id="ui" class="hidden">
-    <div id="topbar"></div>
-    <div id="side"></div>
+    <div id="topbar">
+      <div id="top-info"></div>
+      <div id="top-menu">
+        <button id="btn-res" title="Materiais: estoque, compra e venda">Recursos</button>
+        <button id="btn-soc" title="Ideologia e facção do seu povo">Sociedade</button>
+        <button id="btn-diplo" title="Outros povos: guerra, trégua, pactos">Diplomacia</button>
+        <button id="btn-log" title="História do seu povo">Crônica</button>
+        <button id="btn-scenes" title="Cenas de batalha, duelo e espionagem">🎬</button>
+        <button id="btn-help" title="Como jogar">?</button>
+      </div>
+    </div>
     <div id="advisor"></div>
-    <div id="feed"></div>
-    <canvas id="minimap"></canvas>
-    <div id="bottombar">
-      <button id="btn-help" title="Como jogar">?</button>
-      <button id="btn-scenes" title="Mostrar batalhas, duelos e espionagem como cenas">Cenas</button>
-      <span class="spacer"></span>
-      <button id="btn-res">Recursos</button>
-      <button id="btn-diplo">Diplomacia</button>
-      <button id="btn-soc">Sociedade</button>
-      <button id="btn-log">Crônica</button>
-      <button id="btn-next">Próx. unidade</button>
-      <button id="btn-end" class="primary">Fim do turno ▶</button>
+    <div id="side" class="hidden"></div>
+    <div id="bottom-left">
+      <canvas id="minimap" title="Clique para ir até lá"></canvas>
+      <div id="unitbar" class="hidden"></div>
+    </div>
+    <div id="bottom-right">
+      <div id="notifs"></div>
+      <button id="btn-action" class="action"></button>
+      <button id="btn-force" class="hidden" title="Encerra o turno mesmo com pendências (Shift+Enter)">Encerrar turno mesmo assim ⏭</button>
     </div>
     <div id="tip"></div>
   </div>
