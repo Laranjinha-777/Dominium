@@ -1,113 +1,94 @@
 # Dominium
 
-Simulador de civilizações em pixel art, para navegador. Da tribo à metrópole, com diplomacia,
-guerra aberta e guerra fria entre raças. **Ninguém escolhe sua ideologia: ela nasce das escolhas.**
-
-Protótipo jogável baseado no documento de design (*Civilization -4.pdf*).
+Estratégia em **tempo real** em pixel art, para navegador, no estilo dos grandes RTS (Age of Empires,
+Warcraft, StarCraft). Colete, construa, avance de idade e destrua seus inimigos — enquanto sua
+sociedade ganha forma sozinha: **ninguém escolhe a ideologia, ela nasce do que você constrói e decide.**
 
 ## Como rodar
 
-Precisa do Node.js (qualquer versão recente). Sem dependências, sem build.
+Precisa do Node.js. Na primeira vez:
 
 ```powershell
-node serve.mjs
+npm install
 ```
 
-Abra http://localhost:5173.
-
-Simulação sem navegador (todas as civs jogando como IA, útil para balancear):
+Para jogar:
 
 ```powershell
-node tools/sim.mjs 250 minha-semente 8 grande
+npm run dev
 ```
 
-## Como jogar (estilo Civilization)
+Abra http://localhost:5173. Outros comandos: `npm run typecheck` (checa os tipos),
+`npm run build` (versão final em `dist/`) e uma partida só entre IAs, sem navegador:
 
-- **Botão de ação** (canto inferior direito, ou `Enter`): sempre leva à próxima pendência — cidade
-  sem produção, unidade sem ordens — e, quando não há nada, passa o turno. `Shift+Enter` passa
-  o turno mesmo com pendências.
-- **Unidades:** clique esquerdo seleciona, **clique direito move/ataca**. O painel no canto inferior
-  esquerdo mostra retrato, força, vida, movimento e as ações. Depois de agir, o jogo pula sozinho
-  para a próxima unidade.
-- **Cidades:** os banners no mapa mostram população, o que está sendo produzido e em quantos turnos,
-  com barras de crescimento e produção. Clicar abre a tela da cidade (abas *Treinar*, *Construir* e
-  *Prédios*) e mostra o rendimento de cada tile em volta.
-- **Notificações** aparecem acima do botão de ação; clicar leva até o lugar.
-- Calendário: o turno 1 é 4000 a.C.
+```powershell
+node tools/rts-sim.mjs 30 minha-semente 3 medio
+```
+
+## Como jogar
+
+**Economia**
+- **Aldeões** coletam: clique direito em frutas/caça (comida), árvores (madeira), ouro, pedra ou ferro.
+  Eles levam a carga ao depósito mais próximo.
+- **Depósitos**: Centro da Vila (tudo), Serraria (madeira), Acampamento de Mineração (pedra/ouro/ferro),
+  Moinho (comida). Construa perto dos recursos.
+- **Casas** dão +5 de população. Treine aldeões sem parar no Centro da Vila.
+- **Fazendas** (depois do Moinho) dão comida quando as frutas acabam.
+- **Idades** (Tribal → Chefatura → Reino → Império → Metrópole): avance no Centro da Vila.
+- **Pesquisas** nos prédios: machados, picaretas, arado, forja, armaduras, flechas, veteranos...
+- **Mercado**: compra e venda de recursos por ouro (o preço muda conforme você negocia).
+
+**Guerra**
+- Contra-ataques: **lanceiros** vencem cavalaria, **cavalaria** vence arqueiros, **arqueiros** vencem
+  infantaria, **aríetes** derrubam prédios. Centros da Vila, torres e fortalezas atiram flechas.
+- Todos começam em guerra. Pela **Diplomacia** dá para propor trégua ou pacto e mandar tributos.
+- Vitória: destruir todos os povos **ou** ter Pacto de Paz com todos os que restarem.
+
+**Sua sociedade (o diferencial)**
+- Cada prédio puxa a ideologia: templos → Fé, bibliotecas → Razão, ferrarias/quartéis → Belicismo,
+  mercados → Comércio, altares → Caos, câmaras de sangue (vampiros) → Sangue.
+- **Eventos** com escolhas aparecem durante a partida (o jogo pausa). Alguns viram **duelos** que você luta.
+- A partir da Chefatura a sociedade vira uma **facção** (Imperium, Tecnocracia, Corte do Visconde,
+  Cultos do Caos...), com bônus e uma **unidade de elite** treinada na Fortaleza.
+
+### Controles
 
 | Ação | Comando |
 |---|---|
-| Próxima ação / fim do turno | Enter |
-| Encerrar turno mesmo assim | Shift+Enter |
-| Pular unidade | Espaço |
-| Próxima unidade | N |
-| Fundar cidade | B |
-| Fortificar | F |
-| Dispensar | Del |
-| Câmera | arrastar, WASD ou setas · roda = zoom · clique no minimapa |
-| Revelar mapa (debug) | F9 |
-| Pular cena | Espaço |
-| Escolher golpe no duelo | 1 · 2 · 3 · 4 |
+| Selecionar | clique · arrastar caixa · Shift adiciona · duplo clique = todos do tipo na tela |
+| Mover / coletar / atacar / construir | clique direito (decide pelo alvo) |
+| Atacar-andando | `A` + clique |
+| Ponto de encontro | prédio selecionado + clique direito |
+| Grupos | `Ctrl+1..9` cria · `1..9` seleciona (duas vezes centraliza) |
+| Comandos do painel | letra no canto de cada botão (ex.: `Q` aldeão, `E` casa) |
+| Centro da Vila / aldeão parado | `H` / `.` |
+| Pausa / velocidade | `P` / `+` `-` (1x, 2x, 3x) |
+| Câmera | bordas da tela, setas, botão do meio, roda = zoom, clique no minimapa |
+| Centralizar seleção / dispensar | `Espaço` / `Del` |
+| Revelar mapa (debug) | `F9` |
 
-O **Conselheiro** (canto superior esquerdo) dá dicas de estratégia; o botão **?** explica o jogo.
-
-## O que já existe
-
-- **4 tamanhos de mapa** (até 128x80) e **até 11 rivais**.
-- **Mundo procedural** com semente: continente, 7 terrenos, recursos base perto dos inícios e
-  recursos de fim de jogo (Cristal Arcano, Obsidiana Sombria, Fragmento do Véu) mais longe, mas
-  podendo nascer perto com sorte.
-- **5 raças** jogáveis: Humanos, Vampiros, Demônios, Bestiais e Goblins, cada uma com traços,
-  nomes de unidades e tendências próprias.
-- **5 eras:** Tribal → Chefatura → Reino → Império → Metrópole.
-- **Métricas:** economia, segurança, felicidade, educação, população e poder bélico (comparado ao
-  maior rival).
-- **Sociedade emergente.** A sociedade tem 14 eixos ideológicos (Fé, Razão, Ordem, Sangue,
-  Decadência...). Eventos com escolhas, construções, conquistas e o próprio regime empurram esses
-  eixos. Quando a afinidade com uma facção passa do limiar (na era certa), a sociedade *vira* essa
-  facção. Também pode haver revolução ou corrupção pelo Caos depois.
-  - Humanos: Reino dos Homens, **Imperium**, **Tecnocracia**, República Mercantil
-  - Vampiros: Ninhada Feral, **Corte do Visconde** (se o Visconde for assassinado, a Corte se fragmenta)
-  - Qualquer raça: **Culto de Arnylke**, **Hostes de Vastrak**, **Conclave de Azkhem**,
-    **Corte de Ashaeloth**, **Caos Indivisível**
-  - Bestiais e Goblins: facções provisórias (marcadas com `placeholder: true`), porque o documento
-    ainda não as descreve
-- **Escolhas de conquista:** anexar, escravizar, converter, transformar em rebanho (vampiros),
-  sacrificar aos Quatro ou arrasar.
-- **Guerra:** combate com força, terreno, fortificação, muralhas, veteranos e unidades de elite de
-  cada facção.
-- **Guerra fria:** agentes podem assassinar o comandante, sabotar cidades ou incitar revoltas,
-  com chance de serem descobertos.
-- **Diplomacia:** paz, guerra, trégua (12 turnos), pacto de paz e presentes. Ideologias rivais
-  (Imperium × Caos, Azkhem × Arnylke...) se odeiam.
-- **Vitória:** derrotar todos os povos **ou** ter Pacto de Paz com todos os que restarem.
-  O fim mostra um resumo: que sociedade vocês se tornaram, o que pregavam e como o mundo foi marcado.
+O painel **Objetivos** (canto superior esquerdo) sempre mostra o próximo passo.
 
 ## Estrutura
 
 ```
-index.html, style.css     interface
-serve.mjs                 servidor local
-src/data.js               TODO o conteúdo: raças, facções, eventos, unidades, construções
-src/game.js               regras (sem DOM, roda no Node)
-src/ai.js                 IA das outras civilizações
-src/turn.js               sequência do turno
-src/world.js              geração do mapa
-src/render.js             desenho do mapa no canvas
-src/sprites.js            arte provisória + carregamento da sua arte
-src/ui.js, src/main.js    interface e controles
-tools/sim.mjs             simulação sem navegador
-assets/                   sua pixel art (veja assets/README.md)
+index.html, src/main.tsx   entrada (Vite + React)
+src/core/                  dados do mundo: raças, facções, eventos (data.js), mapa (world.js), rng
+src/rts/                   MOTOR RTS (JS puro, roda no Node)
+  defs.js                  unidades, prédios, idades, pesquisas, recursos — balanceamento aqui
+  sim.js                   simulação em tempo real: movimento, coleta, construção, combate, eventos
+  ai.js                    IA: economia, idades, exército, ataques, diplomacia
+  path.js                  A* e grade espacial
+src/render/                canvas: mapa e unidades (rtsRender.js), sprites, cenas de duelo
+src/ui/                    INTERFACE (React + TypeScript + Zustand)
+  controller.ts            laço em tempo real, mouse/teclado, comandos
+  components/              barra superior, painel inferior, objetivos, notificações, janelas
+public/assets/             sua pixel art (veja public/assets/README.md)
+tools/rts-sim.mjs          partida IA x IA sem navegador
 ```
 
-Para adicionar ou balancear conteúdo, quase sempre basta editar `src/data.js`.
+## Sua pixel art
 
-## Próximos passos sugeridos
-
-- Arte própria (veja `assets/README.md`)
-- Salvar/carregar partida
-- Barcos e mapas com várias ilhas
-- Mecânicas específicas: fraqueza dos vampiros ao sol e ao fogo, Instrumenta Vocalia da
-  Tecnocracia, Dízimo Imperial, magia por círculos
-- Facções completas para Bestiais e Goblins (hoje provisórias)
-- Balanceamento: a IA ainda acumula ouro demais em partidas longas
+Hoje a arte é provisória, gerada por código. Coloque PNGs em `public/assets/` e liste em
+`public/assets/manifest.json` (detalhes em `public/assets/README.md`). Prédios usam a chave
+`bld_<tipo>` ou `bld_<raça>_<tipo>` (imagem de 16 px por tile: casa 32x32, quartel 48x48...).

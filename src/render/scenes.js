@@ -3,9 +3,9 @@
 //  Palco interno de 320x180 ampliado (pixel perfeito). Usa os mesmos
 //  sprites do mapa (ou a sua arte, se estiver em /assets).
 // =====================================================================
-import { TERRAINS, RACES } from './data.js';
+import { TERRAINS, RACES } from '../core/data.js';
 import { unitSprite, citySprite } from './sprites.js';
-import { leaderTitle, duelOdds } from './game.js';
+import { leaderTitle, duelOdds } from '../rts/sim.js';
 
 const W = 320, H = 180, GROUND = 150;
 const KEY = 'dominium.cenas';

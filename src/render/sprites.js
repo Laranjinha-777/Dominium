@@ -4,8 +4,8 @@
 //  nomes em assets/manifest.json (veja assets/README.md). Qualquer chave
 //  presente no manifesto substitui o sprite provisório automaticamente.
 // =====================================================================
-import { TILE, RACES } from './data.js';
-import { hash2 } from './rng.js';
+import { TILE, RACES } from '../core/data.js';
+import { hash2 } from '../core/rng.js';
 
 const cache = new Map();
 const external = new Map();
@@ -244,7 +244,16 @@ export function citySprite(era, color, race) {
 }
 
 // ------------------------------------------------------------ unidades
-function drawUnit(px, type, color, race) {
+// tipos do RTS reaproveitam o desenho dos tipos antigos
+const UNIT_ALIAS = { aldeao: 'trabalhador', campeao: 'veterano', batedor: 'cavaleiro' };
+function drawUnit(px, rawType, color, race) {
+  if (rawType === 'ariete') { // aríete: tronco com rodas e telhado na cor do dono
+    px(1, 5, color, 14, 2); px(2, 4, shade(color, -0.3), 12, 1);
+    px(1, 7, '#7a5030', 14, 4); px(0, 8, '#5a3a1a', 2, 2); px(14, 8, '#a0a0a0', 2, 2);
+    px(2, 11, '#3a2a1a', 3, 3); px(11, 11, '#3a2a1a', 3, 3); px(3, 12, '#8a7a5a', 1, 1); px(12, 12, '#8a7a5a', 1, 1);
+    return;
+  }
+  const type = UNIT_ALIAS[rawType] || rawType;
   const skin = RACES[race].pele;
   const dark = shade(color, -0.45);
   const cape = race === 'vampiros' ? '#5a0a1a' : null;
@@ -269,11 +278,70 @@ function drawUnit(px, type, color, race) {
     case 'elite': px(5, 1 + by, '#ffd700', 6, 1); px(6, 0 + by, '#ffd700', 1, 1); px(9, 0 + by, '#ffd700', 1, 1); px(11, 2 + by, '#ffe9a0', 1, 9); px(3, 6 + by, '#ffd700', 3, 6); break;
     case 'trabalhador': px(6, 2 + by, '#c8a050', 4, 1); px(5, 3 + by, '#c8a050', 6, 1); px(11, 5, '#7a5030', 1, 8); px(10, 4, '#a0a0a0', 4, 1); px(13, 5, '#a0a0a0', 1, 1); px(9, 4, '#a0a0a0', 1, 1); break;
     case 'colono': px(2, 7, '#b08040', 4, 4); px(3, 6, '#8a6030', 2, 1); px(12, 2, '#5a3a1a', 1, 12); px(13, 2, '#f0f0f0', 3, 2); break;
+    case 'arqueiro': px(11, 2 + by, '#7a5030', 1, 1); px(12, 3 + by, '#7a5030', 1, 6); px(11, 9 + by, '#7a5030', 1, 1); px(11, 3 + by, '#e0e0e0', 1, 6); px(3, 6 + by, '#8a6030', 2, 5); px(3, 5 + by, '#e0d0b0', 1, 1); break;
+    case 'besteiro': px(9, 7 + by, '#7a5030', 5, 1); px(13, 5 + by, '#5a5a5a', 1, 5); px(6, 2 + by, '#8a8a8a', 4, 1); break;
     case 'agente': px(5, 2 + by, '#1a1a2a', 6, 3); px(5, 7 + by, '#1a1a2a', 6, 6); px(7, 4 + by, '#e0e0e0', 1, 1); px(9, 4 + by, '#e0e0e0', 1, 1); px(11, 9 + by, '#c0c0c0', 2, 1); break;
   }
 }
 export function unitSprite(type, color, race) {
   return getAny([`unit_${race}_${type}`, `unit_${type}`, `p_unit_${type}_${color}_${race}`], () => canvas16(px => drawUnit(px, type, color, race)));
 }
+// ------------------------------------------------------------ prédios do RTS (16 px por tile)
+const BLD_SIZE = { centro: 3, quartel: 3, arquearia: 3, estabulo: 3, mercado: 3, oficina: 3, fortaleza: 4, torre: 1 };
+export function rtsBuildingSprite(type, color, age, race) {
+  return getAny(['bld_' + race + '_' + type, 'bld_' + type, 'p_bld_' + type + '_' + color + '_' + Math.min(age, 2)], () => {
+    const size = BLD_SIZE[type] || 2;
+    const W = 16 * size;
+    const c = document.createElement('canvas'); c.width = W; c.height = W;
+    const g = c.getContext('2d');
+    const px = (x, y, col, w = 1, h = 1) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+    drawBuilding(px, type, color, age, W);
+    return c;
+  });
+}
+function house(px, x, y, w, h, wall, roof) {
+  const rh = Math.floor(h * 0.45);
+  px(x, y + rh, wall, w, h - rh);
+  for (let i = 0; i < rh; i++) { const half = Math.round((i + 1) * (w / 2) / rh); px(x + Math.floor(w / 2) - half, y + i, roof, half * 2, 1); }
+  px(x, y + rh - 1, shade(roof, -0.3), w, 1);
+  px(x + Math.floor(w / 2) - 1, y + h - Math.ceil(h * 0.25), '#2a1a10', 3, Math.ceil(h * 0.25));
+}
+function drawBuilding(px, type, color, age, W) {
+  const stone = age >= 2 ? '#a8a8a8' : '#a07850', dark = shade(color, -0.35);
+  switch (type) {
+    case 'centro': {
+      if (age <= 0) { house(px, 4, 14, 20, 20, '#8a6a4a', color); house(px, 24, 18, 18, 18, '#8a6a4a', dark); px(18, 38, '#ff9a2a', 6, 3); px(20, 36, '#ffd04a', 2, 2); }
+      else if (age === 1) { house(px, 2, 10, 22, 24, '#a07850', color); house(px, 22, 14, 22, 24, '#a07850', dark); px(10, 40, '#7a5a3a', 28, 4); }
+      else { px(4, 14, stone, 40, 28); px(4, 10, stone, 8, 6); px(36, 10, stone, 8, 6); px(18, 4, '#b8b8b8', 12, 14); px(18, 2, color, 12, 3); px(22, 30, '#2a1a10', 4, 12); px(4, 9, color, 8, 2); px(36, 9, color, 8, 2); for (let x = 8; x < 40; x += 6) px(x, 20, '#2a2a3a', 2, 3); }
+      px(23, 0, '#5a3a1a', 1, 8); px(24, 0, color, 6, 4);
+      break;
+    }
+    case 'casa': house(px, 3, 4, 26, 26, '#a07850', color); px(8, 20, '#ffe9a0', 3, 3); px(21, 20, '#ffe9a0', 3, 3); break;
+    case 'serraria': house(px, 2, 2, 18, 20, '#8a6a4a', color); for (let i = 0; i < 3; i++) { px(18, 22 + i * 3, '#7a4a22', 12, 3); px(18, 22 + i * 3, '#d0a060', 1, 3); px(29, 22 + i * 3, '#d0a060', 1, 3); } break;
+    case 'mineracao': house(px, 2, 2, 18, 20, '#8a7a6a', color); px(18, 24, '#5a5a5a', 12, 5); px(19, 22, '#ffd700', 4, 2); px(24, 22, '#b8b8b8', 4, 2); px(19, 29, '#2a2a2a', 3, 3); px(26, 29, '#2a2a2a', 3, 3); break;
+    case 'moinho': px(10, 12, '#c0a070', 12, 20); px(12, 8, color, 8, 5); px(15, 2, '#e0d0b0', 2, 14); px(8, 8, '#e0d0b0', 16, 2); px(14, 26, '#2a1a10', 4, 6); break;
+    case 'fazenda': for (let y = 2; y < 32; y += 4) { px(1, y, '#8a6a30', 30, 2); px(1, y + 2, '#c8c050', 30, 2); } px(0, 0, '#6a4a20', 32, 1); px(0, 31, '#6a4a20', 32, 1); break;
+    case 'quartel': house(px, 2, 6, 44, 36, stone, color); px(4, 2, '#5a3a1a', 1, 14); px(5, 2, color, 8, 5); px(30, 32, '#c0c0c0', 2, 10); px(34, 32, '#c0c0c0', 2, 10); break;
+    case 'arquearia': house(px, 2, 6, 44, 36, '#8a6a4a', color); px(32, 30, '#e8e0d0', 10, 10); px(34, 32, '#c83a2a', 6, 6); px(36, 34, '#e8e0d0', 2, 2); break;
+    case 'estabulo': house(px, 2, 8, 44, 34, '#8a6a4a', color); px(30, 30, '#7a5030', 10, 6); px(38, 26, '#7a5030', 4, 6); px(31, 36, '#4a3020', 2, 4); px(37, 36, '#4a3020', 2, 4); break;
+    case 'torre': px(4, 2, '#a8a8a8', 8, 14); px(3, 1, '#a8a8a8', 2, 2); px(7, 1, '#a8a8a8', 2, 2); px(11, 1, '#a8a8a8', 2, 2); px(7, 6, '#2a2a3a', 2, 3); px(7, 0, color, 2, 1); break;
+    case 'templo': px(4, 14, '#e0d8c0', 24, 16); px(8, 6, '#f0e8d0', 16, 8); px(12, 2, '#f1c40f', 8, 5); for (let x = 6; x < 28; x += 5) px(x, 16, '#c8c0a8', 2, 14); px(14, 22, '#2a1a10', 4, 8); break;
+    case 'ferraria': house(px, 2, 6, 26, 24, stone, color); px(22, 0, '#5a5a5a', 4, 10); px(22, 0, '#8a8a8a', 4, 2); px(6, 26, '#3a3a3a', 8, 3); px(8, 24, '#3a3a3a', 4, 2); break;
+    case 'biblioteca': house(px, 2, 4, 28, 26, stone, '#3a5a9a'); px(6, 20, '#c83a2a', 2, 6); px(9, 20, '#3a8a3a', 2, 6); px(12, 20, '#e0b040', 2, 6); px(20, 20, '#ffe9a0', 6, 4); break;
+    case 'mercado': for (let i = 0; i < 3; i++) { const x = 3 + i * 15; px(x, 18, '#a07850', 12, 14); for (let k = 0; k < 12; k += 4) px(x + k, 12, k % 8 ? color : '#f0f0f0', 4, 6); } px(4, 36, '#ffd700', 4, 3); px(20, 36, '#e8c060', 4, 3); px(36, 36, '#b07a3a', 4, 3); break;
+    case 'oficina': house(px, 2, 6, 44, 36, '#8a6a4a', color); px(10, 32, '#7a5030', 24, 5); px(10, 37, '#3a2a1a', 4, 4); px(28, 37, '#3a2a1a', 4, 4); break;
+    case 'fortaleza': px(4, 16, '#9a9a9a', 56, 44); for (let x = 4; x < 60; x += 8) px(x, 12, '#9a9a9a', 5, 5); px(2, 8, '#b0b0b0', 12, 52); px(50, 8, '#b0b0b0', 12, 52); px(24, 4, '#c0c0c0', 16, 24); px(24, 2, color, 16, 3); px(28, 44, '#2a1a10', 8, 16); px(2, 6, color, 12, 3); px(50, 6, color, 12, 3); break;
+    case 'altar': px(12, 4, '#3a1a4a', 8, 24); px(10, 26, '#5a3a6a', 12, 4); px(14, 8, '#d03cff', 4, 10); px(15, 10, '#ffffff', 2, 2); px(4, 28, '#5a3a6a', 24, 3); break;
+    case 'camara': house(px, 2, 4, 28, 26, '#4a2a2a', '#8a1020'); px(12, 20, '#c81818', 8, 4); px(14, 18, '#ff4a4a', 4, 2); break;
+    default: house(px, 2, 4, W - 4, W - 6, stone, color);
+  }
+}
+const rtsIconUrls = new Map();
+export function rtsBuildingIconURL(type, color, age, race) {
+  const k = type + color + age + race;
+  if (!rtsIconUrls.has(k)) rtsIconUrls.set(k, rtsBuildingSprite(type, color, age, race).toDataURL());
+  return rtsIconUrls.get(k);
+}
+
 // a arte externa de unidade não é recolorida: o círculo/bandeira da civ indica o dono
 export const isExternal = key => external.has(key);

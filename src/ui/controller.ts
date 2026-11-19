@@ -1,0 +1,371 @@
+// =====================================================================
+//  CONTROLLER DO RTS — laço em tempo real, mouse e teclado no estilo
+//  Age of Empires/StarCraft, comandos da interface e fila de eventos.
+// =====================================================================
+import { RACES, AXES, EVENT_BY_ID } from './data';
+import { UNITS, BUILDINGS } from './data';
+import {
+  createRTS, step, DT, smartCommand, cmdMove, cmdStop, cmdBuild, cmdTrain, cmdResearch, cmdCancel, cmdRally, cmdDelete,
+  canPlace, buildReqMissing, eventOptions, resolveEvent, fillText, duelOdds, declareWar, makeTruce, aiAcceptsTruce, aiAcceptsPact,
+  tribute, trade, center, tileAt,
+} from '../rts/sim.js';
+import { aiTick } from '../rts/ai.js';
+import { RTSRenderer } from '../render/rtsRender.js';
+import { playDuel, setScenesEnabled } from '../render/scenes.js';
+import { useUI, bump, getS, openModal, modalOpen, ask, inform, toast, type Choice, type Ent } from './store';
+
+export const esc = (v: unknown) => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+const sceneOpen = () => !!document.querySelector('.scene-back');
+const isTyping = () => ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName || '');
+
+let R: any = null;
+let acc = 0, last = 0, lastBump = 0;
+let reveal = false;
+let box: any = null;
+let busyQueue = false;
+let endShown = false;
+const markers: any[] = [];
+const groups: Record<string, number[]> = {};
+const mouse = { x: 0, y: 0, wx: 0, wy: 0, inMap: false };
+const keys = new Set<string>();
+
+export interface StartOpts { race: string; nome: string; size: string; opponents: number; seed: string }
+
+// ------------------------------------------------------------ início
+export function startGame(opts: StartOpts, canvas: HTMLCanvasElement, minimap: HTMLCanvasElement) {
+  const s: any = createRTS(opts);
+  (window as any).__dominium = s; // útil para depurar no console (F12)
+  R = new RTSRenderer(canvas, minimap);
+  (window as any).__R = R;
+  useUI.setState({ s, sel: [] });
+  const p = s.players[s.playerId];
+  R.centerOn(p.start[0] + 0.5, p.start[1] + 0.5);
+  bindInput(canvas, minimap);
+  last = performance.now();
+  requestAnimationFrame(loop);
+  inform('O Começo', `<p class="ev">Seu povo, <b>${esc(p.nome)}</b> (${RACES[p.race].nome}), acaba de erguer seu primeiro Centro da Vila. Há ${s.players.length - 1} outro(s) povo(s) neste mundo — e todos já estão em guerra.</p>
+    <ol class="help">
+      <li><b>Selecione aldeões</b> (clique ou arraste uma caixa) e <b>clique direito</b> em frutas, árvores, ouro ou pedra para coletar.</li>
+      <li>Clique no <b>Centro da Vila</b> (<kbd>H</kbd>) e treine aldeões (<kbd>Q</kbd>). Construa <b>Casas</b> para aumentar a população.</li>
+      <li>Com aldeões selecionados, os <b>prédios</b> aparecem no painel de baixo, à direita. Escolha um e clique no mapa para posicionar.</li>
+      <li>Avance de <b>idade</b> no Centro da Vila para liberar exércitos melhores. Monte um exército e destrua os inimigos.</li>
+    </ol>
+    <p class="muted">O jogo pausa enquanto há janelas abertas. <kbd>P</kbd> pausa, <kbd>+</kbd>/<kbd>-</kbd> mudam a velocidade, <kbd>.</kbd> acha aldeão parado, <kbd>Ctrl+1..9</kbd> cria grupos.</p>`);
+}
+
+function loop(now: number) {
+  const s = getS();
+  const st = useUI.getState();
+  const dt = Math.min(0.25, (now - last) / 1000);
+  last = now;
+  const frozen = st.paused || modalOpen() || sceneOpen() || !!s.over;
+  if (!frozen) {
+    acc += dt * st.speed;
+    let n = 0;
+    while (acc >= DT && n < 12) { step(s, aiTick); acc -= DT; n++; }
+    if (n >= 12) acc = 0;
+    if (s.queue.length && !busyQueue) processQueue();
+  }
+  if (s.over && !endShown) { endShown = true; openModal('end'); }
+  edgePan(dt);
+  const ghost = st.placing && mouse.inMap ? ghostAt(st.placing) : null;
+  R.draw(s, { sel: new Set(st.sel), box, ghost, reveal, alpha: frozen ? 1 : acc / DT, markers });
+  if (now - lastBump > 150) { lastBump = now; pruneSel(); bump(); }
+  requestAnimationFrame(loop);
+}
+
+function ghostAt(type: string) {
+  const s = getS(), B = BUILDINGS[type];
+  const x = Math.floor(mouse.wx - B.size / 2 + 0.5), y = Math.floor(mouse.wy - B.size / 2 + 0.5);
+  return { type, x, y, ok: !canPlace(s, s.playerId, type, x, y) };
+}
+
+function edgePan(dt: number) {
+  if (modalOpen() || isTyping()) return;
+  const sp = 900 * dt;
+  let dx = 0, dy = 0;
+  if (keys.has('arrowleft')) dx -= sp;
+  if (keys.has('arrowright')) dx += sp;
+  if (keys.has('arrowup')) dy -= sp;
+  if (keys.has('arrowdown')) dy += sp;
+  if (mouse.inMap && document.hasFocus()) {
+    if (mouse.x < 6) dx -= sp;
+    if (mouse.x > window.innerWidth - 6) dx += sp;
+    if (mouse.y < 4) dy -= sp;
+    if (mouse.y > window.innerHeight - 4) dy += sp;
+  }
+  if (dx || dy) { R.camTarget = null; R.cam.x += dx; R.cam.y += dy; }
+}
+
+// ------------------------------------------------------------ seleção
+export const selected = (): Ent[] => { const s = getS(); return useUI.getState().sel.map(id => s.ents.get(id)).filter(Boolean); };
+const myUnits = (): Ent[] => selected().filter(e => e.kind === 'u' && e.owner === getS().playerId);
+function pruneSel() {
+  const s = getS();
+  const sel = useUI.getState().sel;
+  if (sel.some(id => !s.ents.has(id))) useUI.setState({ sel: sel.filter(id => s.ents.has(id)) });
+}
+export function setSel(ids: number[]) { useUI.setState({ sel: ids, placing: null, mode: null }); bump(); }
+export function goTo(x: number, y: number) { R.panTo(x, y); }
+export function focusSel() { const e = selected()[0]; if (e) { const [x, y] = center(e); R.panTo(x, y); } }
+
+function entityAt(wx: number, wy: number): Ent | null {
+  const s = getS();
+  let best: Ent = null, bd = 0.55;
+  for (const u of s.units) {
+    if (!reveal && s.vis[Math.floor(u.y) * s.w + Math.floor(u.x)] !== 2) continue;
+    const d = Math.hypot(u.x - wx, u.y - 0.35 - wy);
+    if (d < bd) { bd = d; best = u; }
+  }
+  if (best) return best;
+  const t = tileAt(s, Math.floor(wx), Math.floor(wy));
+  if (t && t.bld !== -1 && (reveal || s.vis[t.y * s.w + t.x])) return s.ents.get(t.bld);
+  return null;
+}
+let lastClick = { t: 0, id: -1 };
+function clickSelect(wx: number, wy: number, shift: boolean) {
+  const s = getS();
+  const e = entityAt(wx, wy);
+  const st = useUI.getState();
+  if (!e) { if (!shift) setSel([]); return; }
+  const now = performance.now();
+  // duplo clique: todos do mesmo tipo visíveis na tela
+  if (lastClick.id === e.id && now - lastClick.t < 350 && e.kind === 'u' && e.owner === s.playerId) {
+    const [ax, ay] = R.toWorld(0, 0), [bx, by] = R.toWorld(window.innerWidth, window.innerHeight);
+    setSel(s.units.filter((u: Ent) => u.owner === s.playerId && u.type === e.type && u.x >= ax && u.x <= bx && u.y >= ay && u.y <= by).map((u: Ent) => u.id));
+    return;
+  }
+  lastClick = { t: now, id: e.id };
+  if (shift && e.kind === 'u' && e.owner === s.playerId) setSel(st.sel.includes(e.id) ? st.sel.filter(i => i !== e.id) : [...st.sel, e.id]);
+  else setSel([e.id]);
+}
+function boxSelect(b: any, shift: boolean) {
+  const s = getS();
+  const [ax, ay] = R.toWorld(Math.min(b.x0, b.x1), Math.min(b.y0, b.y1));
+  const [bx, by] = R.toWorld(Math.max(b.x0, b.x1), Math.max(b.y0, b.y1));
+  let ids: number[] = s.units.filter((u: Ent) => u.owner === s.playerId && u.x >= ax && u.x <= bx && u.y - 0.4 >= ay - 0.5 && u.y - 0.4 <= by).map((u: Ent) => u.id);
+  // soldados e aldeões juntos: fica só com os soldados (como no AoE II)
+  const mil = ids.filter(id => !UNITS[s.ents.get(id).type].villager);
+  if (mil.length && mil.length < ids.length) ids = mil;
+  if (shift) ids = [...new Set([...useUI.getState().sel, ...ids])];
+  if (ids.length || !shift) setSel(ids);
+}
+
+// ------------------------------------------------------------ comandos
+function order(wx: number, wy: number) {
+  const s = getS();
+  const mine = selected().filter(e => e.owner === s.playerId);
+  if (!mine.length) return;
+  const b = mine.find(e => e.kind === 'b');
+  if (b && mine.length === 1) { // prédio selecionado: ponto de encontro
+    if (BUILDINGS[b.type].treina) { cmdRally(s, b, wx, wy); marker(wx, wy, '#ffd04a'); }
+    return;
+  }
+  const r = smartCommand(s, s.playerId, mine.filter(e => e.kind === 'u'), wx, wy);
+  marker(wx, wy, r?.kind === 'attack' ? '#ff5a4a' : r?.kind === 'gather' ? '#ffd04a' : '#7dff7a');
+}
+function marker(x: number, y: number, color: string) { markers.push({ x, y, color, t0: performance.now() }); if (markers.length > 8) markers.shift(); }
+
+export function startPlacing(type: string) {
+  const s = getS(), p = s.players[s.playerId];
+  const miss = buildReqMissing(s, s.playerId, type);
+  if (miss) return toast(`Precisa de ${miss} pronto.`);
+  if (!Object.entries<number>(BUILDINGS[type].custo).every(([k, v]) => p.res[k] >= v)) return toast('Recursos insuficientes.');
+  useUI.setState({ placing: type, mode: null });
+}
+function place(shift: boolean) {
+  const s = getS(), type = useUI.getState().placing!;
+  const g = ghostAt(type);
+  const vills = myUnits().filter(u => UNITS[u.type].villager);
+  if (!vills.length) { useUI.setState({ placing: null }); return; }
+  const r = cmdBuild(s, s.playerId, vills, type, g.x, g.y);
+  if (typeof r === 'string') return toast(r);
+  marker(g.x + BUILDINGS[type].size / 2, g.y + BUILDINGS[type].size / 2, '#ffd04a');
+  if (!shift) useUI.setState({ placing: null });
+}
+export function train(b: Ent, type: string) { const err = cmdTrain(getS(), b, type); if (err) toast(err); bump(); }
+export function research(b: Ent, id: string) { const err = cmdResearch(getS(), b, id); if (err) toast(err); bump(); }
+export function cancelQueue(b: Ent, i: number) { cmdCancel(getS(), b, i); bump(); }
+export function stopSel() { cmdStop(getS(), myUnits()); }
+export function attackMode() { if (myUnits().some(u => !UNITS[u.type].villager)) useUI.setState({ mode: 'attack', placing: null }); }
+export function deleteSel() {
+  const s = getS();
+  for (const e of selected()) if (e.owner === s.playerId) cmdDelete(s, e);
+  setSel([]);
+}
+export function idleVillager() {
+  const s = getS();
+  const idle = s.units.filter((u: Ent) => u.owner === s.playerId && UNITS[u.type].villager && !u.order);
+  if (!idle.length) return toast('Nenhum aldeão parado.');
+  const cur = useUI.getState().sel[0];
+  const i = idle.findIndex((u: Ent) => u.id === cur);
+  const u = idle[(i + 1) % idle.length];
+  setSel([u.id]); R.panTo(u.x, u.y);
+}
+export function selectTC() {
+  const s = getS();
+  const tcs = s.buildings.filter((b: Ent) => b.owner === s.playerId && b.type === 'centro');
+  if (!tcs.length) return;
+  const cur = useUI.getState().sel[0];
+  const i = tcs.findIndex((b: Ent) => b.id === cur);
+  const b = tcs[(i + 1) % tcs.length];
+  setSel([b.id]); R.panTo(b.x + b.size / 2, b.y + b.size / 2);
+}
+export function setSpeed(v: number) { useUI.setState({ speed: v, paused: false }); bump(); }
+export function togglePause() { useUI.setState(st => ({ paused: !st.paused })); bump(); }
+export function toggleScenes() { const v = !useUI.getState().scenes; setScenesEnabled(v); useUI.setState({ scenes: v }); toast(`Cenas de duelo ${v ? 'ligadas' : 'desligadas'}.`); }
+export function marketTrade(res: string, buy: boolean) { const s = getS(); const err = trade(s, s.players[s.playerId], res, buy); if (err) toast(err); bump(); }
+export const openPanel = (k: 'society' | 'diplomacy' | 'chronicle' | 'help') => openModal(k);
+
+// ------------------------------------------------------------ diplomacia
+export async function diplomacy(kind: string, id: number) {
+  const s = getS(), p = s.players[s.playerId], o = s.players[id];
+  if (kind === 'guerra') {
+    const i = await ask('Declarar Guerra?', `Declarar guerra a ${o.nome}? Romper um acordo é uma traição que todos verão.`, [{ label: 'Guerra!' }, { label: 'Cancelar' }]);
+    if (i === 0) declareWar(s, p, o);
+  } else if (kind === 'tregua') {
+    if (aiAcceptsTruce(s, o, p)) { makeTruce(s, p, o); await inform('Trégua aceita', `<p>${esc(o.nome)} aceitou parar a guerra.</p>`); }
+    else await inform('Trégua recusada', `<p>${esc(o.nome)} recusou. Mostre força (ou mande tributos) e tente de novo mais tarde.</p>`);
+  } else if (kind === 'pacto') {
+    if (aiAcceptsPact(s, o, p)) { makeTruce(s, p, o, 'pacto'); await inform('Pacto selado', `<p>${esc(o.nome)} aceitou um pacto de paz permanente.</p>`); }
+    else await inform('Pacto recusado', `<p>${esc(o.nome)} recusou. Precisam confiar em vocês (relação Amigável) e ter ideologias compatíveis.</p>`);
+  } else if (kind.startsWith('tributo:')) {
+    const res = kind.split(':')[1];
+    if (tribute(s, p, o, res, 100)) toast(`Tributo de 100 de ${res} enviado a ${o.nome}.`); else toast('Recursos insuficientes.');
+  }
+  bump();
+}
+
+// ------------------------------------------------------------ eventos (pausam o jogo)
+function effectChips(ef: any, p: any) {
+  const out: { text: string; color?: string }[] = [];
+  if (ef.duelo) out.push({ text: `⚔ duelo: você luta (${Math.round(duelOdds(p) * 100)}% de base)`, color: '#ffb070' });
+  for (const [k, v] of Object.entries<number>(ef.axes || {})) out.push({ text: `${v > 0 ? '+' : ''}${v} ${AXES[k].nome}`, color: AXES[k].cor });
+  if (ef.gold) out.push({ text: `${ef.gold > 0 ? '+' : ''}${ef.gold} ouro` });
+  if (ef.mat) for (const [k, v] of Object.entries<number>(ef.mat)) out.push({ text: `+${v} ${k}` });
+  if (ef.happy) out.push({ text: ef.happy[0] > 0 ? 'coleta mais rápida por um tempo' : 'coleta mais lenta por um tempo' });
+  if (ef.pop) out.push({ text: ef.pop > 0 ? '+1 aldeão' : '-1 aldeão' });
+  if (ef.unit) out.push({ text: '+1 guerreiro' });
+  if (ef.progresso) out.push({ text: `+${ef.progresso} ouro` });
+  return out;
+}
+async function processQueue() {
+  busyQueue = true;
+  const s = getS();
+  try {
+    while (s.queue.length && !s.over) {
+      const q = s.queue.shift();
+      const p = s.players[s.playerId];
+      if (q.type === 'event') {
+        const ev = EVENT_BY_ID[q.eventId];
+        const opts = eventOptions(s, p, ev, q.ctx);
+        if (!opts.length) continue;
+        const choices: Choice[] = opts.map((o: any) => ({ label: o.texto, chips: effectChips(o.ef, p) }));
+        const i = await ask(ev.titulo, fillText(s, p, ev.texto, q.ctx), choices, 'Suas escolhas moldam que sociedade vocês se tornarão.');
+        if (opts[i].ef.duelo) q.ctx.duelResult = await playDuel(s, { civ: p, foe: q.ctx.enemy != null ? s.players[q.ctx.enemy] : null });
+        resolveEvent(s, p, q.eventId, opts[i].i, q.ctx);
+      } else if (q.type === 'proposta') {
+        const from = s.players[q.from];
+        if (!from.alive) continue;
+        const isTruce = q.kind === 'tregua';
+        const i = await ask(isTruce ? 'Proposta de Trégua' : 'Proposta de Pacto de Paz',
+          isTruce ? `${from.nome} (${RACES[from.race].nome}) propõe parar a guerra.` : `${from.nome} (${RACES[from.race].nome}) propõe um pacto de paz permanente. Pactos com todos os povos restantes dão a vitória.`,
+          [{ label: 'Aceitar' }, { label: 'Recusar' }]);
+        if (i === 0) makeTruce(s, from, p, isTruce ? 'tregua' : 'pacto');
+        else from.rel[p.id] -= 5;
+      } else if (q.type === 'faccao') await openModal('faction', { id: q.id, revolucao: q.revolucao, prev: q.prev });
+      else if (q.type === 'era') await openModal('era', { era: q.era });
+      else if (q.type === 'contato') await openModal('contact', { civ: q.civ });
+      bump();
+    }
+  } finally { busyQueue = false; }
+}
+
+// ------------------------------------------------------------ entrada
+function bindInput(cv: HTMLCanvasElement, minimap: HTMLCanvasElement) {
+  let drag: any = null;
+  window.addEventListener('resize', () => R.resize());
+  cv.addEventListener('contextmenu', e => e.preventDefault());
+  cv.addEventListener('mousedown', e => {
+    const [wx, wy] = R.toWorld(e.clientX, e.clientY);
+    const st = useUI.getState();
+    if (e.button === 1) { drag = { pan: true, x: e.clientX, y: e.clientY, cx: R.cam.x, cy: R.cam.y }; e.preventDefault(); return; }
+    if (e.button === 2) {
+      if (st.placing || st.mode) { useUI.setState({ placing: null, mode: null }); return; }
+      order(wx, wy); return;
+    }
+    if (st.placing) { place(e.shiftKey); return; }
+    if (st.mode === 'attack') { cmdMove(getS(), myUnits(), wx, wy, true); marker(wx, wy, '#ff5a4a'); useUI.setState({ mode: null }); return; }
+    drag = { x: e.clientX, y: e.clientY, shift: e.shiftKey };
+  });
+  window.addEventListener('mousemove', e => {
+    mouse.x = e.clientX; mouse.y = e.clientY;
+    mouse.inMap = e.target === cv;
+    [mouse.wx, mouse.wy] = R.toWorld(e.clientX, e.clientY);
+    if (drag?.pan) { R.camTarget = null; R.cam.x = drag.cx - (e.clientX - drag.x); R.cam.y = drag.cy - (e.clientY - drag.y); return; }
+    if (drag && Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 6) box = { x0: drag.x, y0: drag.y, x1: e.clientX, y1: e.clientY };
+  });
+  window.addEventListener('mouseup', e => {
+    if (!drag) return;
+    if (!drag.pan) {
+      if (box) boxSelect(box, drag.shift);
+      else if (e.target === cv) { const [wx, wy] = R.toWorld(e.clientX, e.clientY); clickSelect(wx, wy, drag.shift); }
+    }
+    drag = null; box = null;
+  });
+  cv.addEventListener('mouseleave', () => { mouse.inMap = false; });
+  cv.addEventListener('wheel', e => { e.preventDefault(); R.setZoom(R.cam.zoom + (e.deltaY < 0 ? 1 : -1), e.clientX, e.clientY); }, { passive: false });
+  const mmGo = (e: MouseEvent) => {
+    const r = minimap.getBoundingClientRect();
+    const sc = (R.mmScale || 1) * (r.width / minimap.width);
+    const x = (e.clientX - r.left) / sc, y = (e.clientY - r.top) / sc;
+    if (e.button === 2) { order(x, y); return; }
+    R.panTo(x, y);
+  };
+  minimap.addEventListener('mousedown', mmGo);
+  minimap.addEventListener('contextmenu', e => e.preventDefault());
+  window.addEventListener('keydown', e => {
+    if (isTyping()) return;
+    const k = e.key.toLowerCase();
+    keys.add(k);
+    if (sceneOpen() || modalOpen()) return;
+    if (/^[0-9]$/.test(k)) { // grupos de controle
+      if (e.ctrlKey) { groups[k] = useUI.getState().sel.slice(); toast(`Grupo ${k} definido.`); e.preventDefault(); return; }
+      const g = (groups[k] || []).filter(id => getS().ents.has(id));
+      if (g.length) {
+        const again = JSON.stringify(g) === JSON.stringify(useUI.getState().sel);
+        setSel(g);
+        if (again) focusSel();
+      }
+      return;
+    }
+    if (k === 'escape') { const st = useUI.getState(); if (st.placing || st.mode) useUI.setState({ placing: null, mode: null }); else setSel([]); return; }
+    if (k === 'p' || k === 'f3' || k === 'pause') { togglePause(); return; }
+    if (k === '+' || k === '=') { setSpeed(Math.min(3, useUI.getState().speed + 1)); return; }
+    if (k === '-') { setSpeed(Math.max(1, useUI.getState().speed - 1)); return; }
+    if (k === '.' || k === ',') { idleVillager(); return; }
+    if (k === 'h') { selectTC(); return; }
+    if (k === 'delete') { deleteSel(); return; }
+    if (k === 'f9') { reveal = !reveal; return; }
+    if (k === ' ') { focusSel(); e.preventDefault(); return; }
+    // atalhos do painel de comandos (letras mostradas em cada botão)
+    const btn = document.querySelector(`.cmd[data-key="${k}"]:not(:disabled)`) as HTMLButtonElement | null;
+    if (btn) { btn.click(); e.preventDefault(); }
+  });
+  window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+  window.addEventListener('blur', () => keys.clear());
+}
+
+// ------------------------------------------------------------ textos para a UI
+export function taskText(u: Ent): string {
+  const s = getS();
+  const o = u.order;
+  if (!o) return UNITS[u.type].villager ? 'Parado — clique direito num recurso' : 'Aguardando ordens';
+  if (o.t === 'gather') return `Coletando ${o.res || 'recurso'}`;
+  if (o.t === 'farm') return 'Trabalhando na fazenda';
+  if (o.t === 'return') return 'Levando recursos ao depósito';
+  if (o.t === 'build') { const b = s.ents.get(o.id); return b ? `${b.built < 1 ? 'Construindo' : 'Consertando'} ${BUILDINGS[b.type].nome}` : 'Construindo'; }
+  if (o.t === 'attack') { const t = s.ents.get(o.id); return t ? `Atacando ${t.kind === 'b' ? BUILDINGS[t.type].nome : 'inimigo'}` : 'Atacando'; }
+  if (o.t === 'amove') return 'Avançando e atacando';
+  return 'Andando';
+}

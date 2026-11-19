@@ -6,15 +6,15 @@ import { makeNoise } from './rng.js';
 
 const N8 = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
 
-export function generateWorld(rng, w, h, nCivs) {
+export function generateWorld(rng, w, h, nCivs, minDist = 7) {
   for (let attempt = 0; attempt < 40; attempt++) {
-    const r = tryGenerate(rng, w, h, nCivs);
+    const r = tryGenerate(rng, w, h, nCivs, attempt < 25 ? minDist : Math.max(7, minDist * 0.7));
     if (r) return r;
   }
   throw new Error('Não foi possível gerar um mundo válido');
 }
 
-function tryGenerate(rng, w, h, nCivs) {
+function tryGenerate(rng, w, h, nCivs, minDist) {
   const hN = makeNoise(rng.int(1, 2 ** 30));
   const mN = makeNoise(rng.int(1, 2 ** 30));
   const scale = 9 + rng.range(0, 5);
@@ -89,7 +89,7 @@ function tryGenerate(rng, w, h, nCivs) {
       const d = Math.min(...starts.map(([sx, sy]) => Math.hypot(sx - c.x, sy - c.y)));
       if (d > bestD) { bestD = d; bestC = c; }
     }
-    if (bestD < 7) return null;
+    if (bestD < minDist) return null;
     starts.push([bestC.x, bestC.y]);
   }
   for (const [sx, sy] of starts) tiles[sy * w + sx].t = 'planicie';

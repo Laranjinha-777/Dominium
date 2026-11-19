@@ -6,38 +6,9 @@
   <title>Dominium</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen&family=VT323&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <canvas id="map"></canvas>
-  <div id="ui" class="hidden">
-    <div id="topbar">
-      <div id="top-info"></div>
-      <div id="top-menu">
-        <button id="btn-res" title="Materiais: estoque, compra e venda">Recursos</button>
-        <button id="btn-soc" title="Ideologia e facção do seu povo">Sociedade</button>
-        <button id="btn-diplo" title="Outros povos: guerra, trégua, pactos">Diplomacia</button>
-        <button id="btn-log" title="História do seu povo">Crônica</button>
-        <button id="btn-scenes" title="Cenas de batalha, duelo e espionagem">🎬</button>
-        <button id="btn-help" title="Como jogar">?</button>
-      </div>
-    </div>
-    <div id="advisor"></div>
-    <div id="side" class="hidden"></div>
-    <div id="bottom-left">
-      <canvas id="minimap" title="Clique para ir até lá"></canvas>
-      <div id="unitbar" class="hidden"></div>
-    </div>
-    <div id="bottom-right">
-      <div id="notifs"></div>
-      <button id="btn-action" class="action"></button>
-      <button id="btn-force" class="hidden" title="Encerra o turno mesmo com pendências (Shift+Enter)">Encerrar turno mesmo assim ⏭</button>
-    </div>
-    <div id="tip"></div>
-  </div>
-  <div id="toast"></div>
-  <div id="modal-root"></div>
-  <div id="setup"></div>
-  <script type="module" src="src/main.js"></script>
+  <div id="root"></div>
+  <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>
