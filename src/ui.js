@@ -4,8 +4,9 @@ import {
   citiesOf, unitsOf, unitsAt, cityAt, tileAt, cityById, factionOf, unitName, unitTypeName, unitStrength,
   cityYields, growthNeed, itemCost, availableUnits, availableBuildings, canFound, tileYield, isMilitary,
   relationLabel, STATUS_LABEL, factionScores, eventOptions, fillText, leaderTitle, eraName, canProposePact,
-  agentTargets, SECRET_OPS, opChance, buyCost, cityStrength, defenseStrength, bestTier,
+  agentTargets, SECRET_OPS, opChance, buyCost, cityStrength, defenseStrength, bestTier, enemiesOf, duelOdds,
 } from './game.js';
+import { playDuel } from './scenes.js';
 
 export const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = id => document.getElementById(id);
@@ -170,6 +171,37 @@ function tilePanel(app, x, y) {
     <p class="muted">${t.owner >= 0 ? `Território de ${esc(s.civs[t.owner].nome)}` : 'Terra livre'}</p>`;
 }
 
+// ------------------------------------------------------------ conselheiro
+// Sempre diz o próximo passo. Clicar numa dica leva até o lugar certo.
+export function renderAdvisor(app) {
+  const s = app.s, p = s.civs[s.playerId], el = $('advisor');
+  const tips = [];
+  const cities = citiesOf(s, p.id), units = unitsOf(s, p.id);
+  if (!cities.length) {
+    const c = units.find(u => u.type === 'colono');
+    if (c) tips.push({ t: 'Selecione os <b>Colonos</b> e aperte <kbd>B</kbd> para fundar sua primeira cidade.', a: `unit:${c.id}` });
+  }
+  const idle = cities.filter(c => !c.queue);
+  if (idle.length) tips.push({ t: `<b>${esc(idle[0].nome)}</b> está sem produção. Clique aqui para escolher.`, a: `city:${idle[0].id}` });
+  const waiting = units.filter(u => u.mov > 0 && !u.fortified && !u.path);
+  if (waiting.length && cities.length) tips.push({ t: `${waiting.length} unidade(s) esperando ordens. Clique ou aperte <kbd>N</kbd>.`, a: 'next' });
+  const wars = enemiesOf(s, p);
+  if (wars.length) tips.push({ t: `Em guerra com <b>${esc(wars[0].nome)}</b>${wars.length > 1 ? ` e mais ${wars.length - 1}` : ''}. Deixe uma tropa em cada cidade.` });
+  if (cities.length && cities.length < 3 && !units.some(u => u.type === 'colono') && !cities.some(c => c.queue?.id === 'colono')) {
+    const big = cities.find(c => c.pop >= 2);
+    tips.push(big ? { t: `Expanda: produza <b>Colonos</b> em ${esc(big.nome)}.`, a: `city:${big.id}` } : { t: 'Sua cidade precisa de 2 de população para fazer Colonos. Um <b>Celeiro</b> ajuda.' });
+  }
+  if (s.turn > 6 && !p.met.size) tips.push({ t: 'Explore: mande um guerreiro para as áreas escuras do mapa para achar outros povos.' });
+  const near = factionScores(p).find(f => f.id !== p.faction && f.eraOk && f.score >= f.limiar * 0.7);
+  if (near) tips.push({ t: `Sua sociedade está perto de virar <b>${esc(FACTIONS[near.id].nome)}</b> (${Math.round(near.score / near.limiar * 100)}%).`, a: 'soc' });
+  if (!tips.length) tips.push({ t: 'Tudo em ordem. Aperte <kbd>Enter</kbd> para passar o turno.' });
+  const closed = el.classList.contains('closed');
+  el.innerHTML = `<div class="adv-h">Conselheiro <span>${closed ? '▸' : '▾'}</span></div>`
+    + tips.slice(0, 4).map(x => `<div class="adv ${x.a ? 'click' : ''}" data-a="${x.a || ''}">${x.t}</div>`).join('');
+  el.querySelector('.adv-h').addEventListener('click', () => { el.classList.toggle('closed'); renderAdvisor(app); });
+  el.querySelectorAll('.adv.click').forEach(d => d.addEventListener('click', () => app.advisor(d.dataset.a)));
+}
+
 // ------------------------------------------------------------ feed
 export function renderFeed(app) {
   const s = app.s;
@@ -228,8 +260,11 @@ export async function processQueue(app) {
       const ev = EVENT_BY_ID[q.eventId];
       if (q.eventId === 'captura' && cityById(s, q.ctx.cityId)?.civ !== p.id) continue;
       const opts = eventOptions(s, p, ev, q.ctx);
-      const i = await choice(ev.titulo, fillText(s, p, ev.texto, q.ctx), opts.map(o => ({ label: o.texto, hint: axesHint(o.ef) })),
-        { subtitle: 'Suas escolhas moldam que sociedade vocês se tornarão.' });
+      const i = await choice(ev.titulo, fillText(s, p, ev.texto, q.ctx), opts.map(o => ({
+        label: o.texto,
+        hint: (o.ef.duelo ? `<span class="duel-tag">⚔ duelo: você luta (${Math.round(duelOdds(p) * 100)}% de base)</span> · ` : '') + axesHint(o.ef),
+      })), { subtitle: 'Suas escolhas moldam que sociedade vocês se tornarão.' });
+      if (opts[i].ef.duelo) q.ctx.duelResult = await playDuel(s, { civ: p, foe: q.ctx.enemy != null ? s.civs[q.ctx.enemy] : null });
       app.resolveEvent(q.eventId, opts[i].i, q.ctx);
     } else if (q.type === 'proposta') {
       const from = s.civs[q.from];

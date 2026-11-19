@@ -9,6 +9,7 @@ export class Renderer {
     this.mm = minimap; this.mg = minimap.getContext('2d');
     this.cam = { x: 0, y: 0, zoom: 3 };
     this.hover = null;
+    this.fx = [];
     this.resize();
   }
   get ts() { return TILE * this.cam.zoom; }
@@ -134,12 +135,21 @@ export class Renderer {
       stacks.get(k).push(u);
     }
     const sel = ui.selUnit;
+    const now = performance.now();
     for (const [k, list] of stacks) {
       const x = k % s.w, y = (k / s.w) | 0;
-      if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+      if (x < x0 - 3 || x > x1 + 3 || y < y0 - 3 || y > y1 + 3) {
+        for (const v of list) { v.trail = null; v.trailT0 = null; } // fora da tela: não anima depois
+        continue;
+      }
       let u = list.find(v => v === sel) || list.find(isMilitary) || list[0];
       const civ = civs[u.civ];
-      const px = ox + x * ts, py = oy + y * ts;
+      // animação de movimento: interpola ao longo da trilha percorrida
+      const mover = list.find(v => v.trail);
+      const ap = mover ? this.animPos(mover, now) : null;
+      if (ap) u = mover;
+      for (const v of list) if (v !== mover && v.trail) { v.trail = null; v.trailT0 = null; }
+      const px = ox + (ap ? ap[0] : x) * ts, py = oy + (ap ? ap[1] : y) * ts;
       const onCity = s.tiles[k].city !== -1;
       const sc = onCity ? 0.62 : 0.9;
       const w = ts * sc;
@@ -161,6 +171,23 @@ export class Renderer {
       if (sel && list.includes(sel)) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.strokeRect(px + 1, py + 1, ts - 2, ts - 2); }
     }
 
+    // números de dano / textos flutuantes no mapa
+    if (s.fx && s.fx.length) { for (const f of s.fx) this.fx.push({ ...f, t0: now }); s.fx.length = 0; }
+    this.fx = this.fx.filter(f => now - f.t0 < 1300);
+    g.textAlign = 'center';
+    for (const f of this.fx) {
+      if (!reveal && vis[f.y * s.w + f.x] !== 2) continue;
+      const p = (now - f.t0) / 1300;
+      const fsz = Math.max(12, 5 * this.cam.zoom);
+      g.font = `${fsz}px "Silkscreen", monospace`;
+      g.globalAlpha = 1 - p * p;
+      const tx = ox + f.x * ts + ts / 2, ty = oy + f.y * ts + ts * 0.3 - p * ts * 0.8;
+      g.fillStyle = '#000'; g.fillText(f.text, tx + 2, ty + 2);
+      g.fillStyle = f.color; g.fillText(f.text, tx, ty);
+      g.globalAlpha = 1;
+    }
+    g.textAlign = 'left';
+
     // névoa: explorado mas não visível
     if (!reveal) {
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
@@ -178,6 +205,17 @@ export class Renderer {
       g.strokeRect(ox + hx * ts + 0.5, oy + hy * ts + 0.5, ts - 1, ts - 1);
     }
     this.drawMinimap(s, reveal);
+  }
+
+  animPos(u, now) {
+    if (!u.trail || u.trail.length < 2) { u.trail = null; return null; }
+    if (!u.trailT0) u.trailT0 = now;
+    const per = 110, steps = u.trail.length - 1;
+    const p = (now - u.trailT0) / per;
+    if (p >= steps) { u.trail = null; u.trailT0 = null; return null; }
+    const i = Math.floor(p), f = p - i;
+    const [ax, ay] = u.trail[i], [bx, by] = u.trail[i + 1];
+    return [ax + (bx - ax) * f, ay + (by - ay) * f - Math.sin(f * Math.PI) * 0.12];
   }
 
   coast(s, x, y, px, py, ts) {

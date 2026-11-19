@@ -7,6 +7,9 @@ import {
 import { runAI } from './ai.js';
 
 export function endTurn(s) {
+  // animações do turno anterior já passaram: as trilhas novas são só deste turno
+  for (const u of s.units) { u.trail = null; u.trailT0 = null; }
+  if (s.fx.length > 200) s.fx.splice(0, s.fx.length - 200);
   for (const civ of s.civs) {
     if (!civ.alive) continue;
     if (!civ.isPlayer) runAI(s, civ);

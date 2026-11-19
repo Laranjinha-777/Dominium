@@ -59,7 +59,7 @@ export function createGame(opts) {
   const world = generateWorld(rng, size.w, size.h, nCivs);
   const s = {
     seed, seedStr, rng, w: size.w, h: size.h, tiles: world.tiles, civs: [], units: [], cities: [],
-    turn: 1, nextId: 1, playerId: 0, queue: [], feed: [], over: null, vis: new Uint8Array(size.w * size.h),
+    turn: 1, nextId: 1, playerId: 0, queue: [], feed: [], fx: [], over: null, vis: new Uint8Array(size.w * size.h),
   };
   const others = rng.shuffle(Object.keys(RACES).filter(r => r !== opts.race));
   for (let i = 0; i < nCivs; i++) {
@@ -259,6 +259,8 @@ export function stepAlong(s, u) {
     const c = moveCost(civ, t);
     if (occupied || c === Infinity) { u.path = null; break; }
     u.mov = Math.max(0, u.mov - c);
+    if (!u.trail) u.trail = [[u.x, u.y]]; // trilha só para a animação no mapa
+    u.trail.push([nx, ny]);
     u.x = nx; u.y = ny; u.path.shift();
     u.fortified = false; u.moved = true;
   }
@@ -523,7 +525,9 @@ function rollEvent(s, civ) {
   const pool = EVENTS.filter(e => !e.contexto && !civ.recentEvents.includes(e.id) && (!e.cond || e.cond(civ, c)));
   if (!pool.length) return;
   const ev = s.rng.weighted(pool, e => e.peso || 1);
-  triggerEvent(s, civ, ev.id, {});
+  const ctx = {};
+  if (ev.precisaInimigo) ctx.enemy = s.rng.pick(enemiesOf(s, civ)).id;
+  triggerEvent(s, civ, ev.id, ctx);
 }
 export function triggerEvent(s, civ, evId, ctx) {
   civ.recentEvents.push(evId);
@@ -557,6 +561,34 @@ export function applyEffects(s, civ, ef, ctx = {}) {
   if (ef.relacoes) for (const o of s.civs) if (o.alive && o.id !== civ.id && o.met.has(civ.id)) o.rel[civ.id] = clamp(o.rel[civ.id] + ef.relacoes, -100, 100);
   if (ef.relacaoAlvo && ctx.enemy != null) { const o = s.civs[ctx.enemy]; o.rel[civ.id] = clamp(o.rel[civ.id] + ef.relacaoAlvo, -100, 100); }
   if (ef.captura) applyCapture(s, civ, ctx, ef.captura);
+  if (ef.duelo) applyDuel(s, civ, ctx);
+}
+
+// Duelo: o jogador luta na cena visual (ctx.duelResult vem pronto); a IA rola.
+export function duelOdds(civ) { return clamp(0.5 + (RACES[civ.race].militar - 1) * 0.6, 0.3, 0.75); }
+function applyDuel(s, civ, ctx) {
+  const win = ctx.duelResult ?? s.rng.chance(duelOdds(civ));
+  ctx.duelResult = win;
+  const foe = ctx.enemy != null ? s.civs[ctx.enemy] : null;
+  const lider = `${leaderTitle(civ)} ${civ.commander.nome}`;
+  if (win) {
+    civ.mods.push({ happy: 8, security: 5, turns: 6, src: 'Vitória em duelo' });
+    if (foe) foe.mods.push({ military: -0.15, happy: -6, turns: 6, src: 'Campeão humilhado' });
+    chron(s, civ, foe ? `Nosso campeão derrotou o campeão de ${foe.nome} em duelo.` : `${lider} venceu o duelo e calou os desafiantes.`, true);
+    feed(s, civ.id, foe ? `Vitória no duelo contra ${foe.nome}! Moral alta.` : `${lider} venceu o duelo!`, 'bom');
+  } else if (foe) {
+    civ.mods.push({ military: -0.15, happy: -6, turns: 6, src: 'Campeão derrotado' });
+    foe.mods.push({ happy: 6, turns: 6, src: 'Vitória em duelo' });
+    chron(s, civ, `Nosso campeão caiu em duelo diante de ${foe.nome}.`, true);
+    feed(s, civ.id, `Nosso campeão foi morto em duelo. As tropas vacilam.`, 'ruim');
+  } else {
+    const novo = genLeader(s.rng, civ.race);
+    civ.commander = { nome: novo, alive: true, respawn: 0 };
+    civ.mods.push({ security: -12, happy: -5, turns: 6, src: 'Líder morto em duelo' });
+    gainAxes(civ, 'feral', 4);
+    chron(s, civ, `${lider} morreu em duelo. O desafiante, ${novo}, tomou o poder.`, true);
+    feed(s, civ.id, `${lider} morreu em duelo! ${novo} agora governa.`, 'ruim');
+  }
 }
 
 // ---------------------------------------------------------- combate
@@ -590,17 +622,33 @@ export function attack(s, u, tx, ty) {
   const atk = unitStrength(s, u);
   const here = unitsAt(s, tx, ty).filter(v => v.civ !== u.civ);
   const mil = here.filter(isMilitary);
-  const res = { venceu: false, morreu: false, capturou: false };
+  const fromX = u.x, fromY = u.y;
+  // "battle" descreve a luta para as cenas/animações (não afeta as regras)
+  const battle = {
+    a: { name: unitName(s, u), type: u.type, civ: civ.id, hp0: u.hp, hp1: u.hp, str: atk },
+    d: null, terrain: t.t, fromX, fromY, x: tx, y: ty, morreuA: false, morreuD: false, capturou: false,
+  };
+  const res = { venceu: false, morreu: false, capturou: false, battle };
+  const fx = (x, y, text, color) => s.fx && s.fx.push({ x, y, text, color });
 
   if (here.length && !mil.length) {
+    battle.d = { kind: 'civis', name: unitName(s, here[0]), type: here[0].type, civ: tId, hp0: 100, hp1: 0, str: 0.5 };
+    battle.morreuD = true;
     for (const d of here) killUnit(s, d);
+    fx(tx, ty, 'capturados!', '#ffd04a');
     feed(s, [civ.id, tId], `${unitName(s, u)} de ${civ.nome} eliminou civis de ${tciv.nome}.`, civ.isPlayer ? 'bom' : 'ruim');
     if (!city) { u.x = tx; u.y = ty; res.venceu = true; return res; }
   }
   if (mil.length) {
     const d = mil.reduce((a, b) => (defenseStrength(s, a) >= defenseStrength(s, b) ? a : b));
-    const [dA, dD] = combatDamage(s, atk, defenseStrength(s, d));
+    const dStr = defenseStrength(s, d);
+    const [dA, dD] = combatDamage(s, atk, dStr);
+    battle.d = { kind: 'unit', name: unitName(s, d), type: d.type, civ: tId, hp0: d.hp, hp1: Math.max(0, d.hp - dD), str: dStr };
     d.hp -= dD; u.hp -= dA;
+    battle.a.hp1 = Math.max(0, u.hp);
+    battle.morreuD = d.hp <= 0; battle.morreuA = u.hp <= 0;
+    fx(tx, ty, `-${Math.round(dD)}`, '#ff5a4a');
+    fx(fromX, fromY, `-${Math.round(dA)}`, '#ffb04a');
     const nameA = unitName(s, u), nameD = unitName(s, d);
     if (d.hp <= 0) {
       killUnit(s, d); civ.stats.vitorias++; tciv.stats.derrotas++; res.venceu = true;
@@ -618,8 +666,14 @@ export function attack(s, u, tx, ty) {
     return res;
   }
   if (city && city.civ !== u.civ) {
-    const [dA, dD] = combatDamage(s, atk, cityStrength(s, city));
+    const cStr = cityStrength(s, city);
+    const [dA, dD] = combatDamage(s, atk, cStr);
+    battle.d = { kind: 'city', name: city.nome, civ: tId, era: tciv.era, hp0: Math.max(0, city.hp), hp1: Math.max(0, city.hp - dD), str: cStr };
     city.hp -= dD; u.hp -= dA * 0.8;
+    battle.a.hp1 = Math.max(0, u.hp);
+    battle.morreuA = u.hp <= 0; battle.capturou = !battle.morreuA && city.hp <= 0;
+    fx(tx, ty, `-${Math.round(dD)}`, '#ff5a4a');
+    fx(fromX, fromY, `-${Math.round(dA * 0.8)}`, '#ffb04a');
     if (u.hp <= 0) {
       killUnit(s, u); res.morreu = true;
       feed(s, [civ.id, tId], `${unitName(s, u)} (${civ.nome}) morreu atacando ${city.nome}.`, civ.isPlayer ? 'ruim' : 'bom');

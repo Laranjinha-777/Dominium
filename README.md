@@ -33,6 +33,25 @@ node tools/sim.mjs 250 minha-semente 4
 | Fundar cidade | B |
 | Fortificar | F |
 | Revelar mapa (debug) | F9 |
+| Pular cena | Espaço |
+| Escolher golpe no duelo | 1 · 2 · 3 · 4 |
+
+O **Conselheiro** (canto superior esquerdo) sempre mostra o próximo passo, e clicar numa dica leva
+até o lugar certo. O botão **?** explica o jogo. O cursor diz o que o clique direito vai fazer
+(mover e em quantos turnos, ou atacar e se a luta é vantajosa).
+
+## Cenas visuais
+
+Batalhas, duelos e espionagem aparecem como cenas em pixel art (botão **Cenas** liga/desliga):
+
+- **Batalha:** os dois lados trocam golpes, com dano, sangue e o resultado (destruído, recuou,
+  cidade tomada). No mapa, o dano também aparece flutuando e as unidades andam animadas.
+- **Duelo (interativo):** nos eventos *O Desafio do Campeão* e *Duelo de Campeões*. Golpe forte vence
+  finta, finta vence defesa, defesa vence golpe forte. Antes de cada rodada o inimigo dá uma
+  pista do que vai fazer — mas às vezes blefa. Também dá para deixar ao acaso. Perder um desafio
+  pelo poder mata seu líder.
+- **Espionagem:** o agente se esgueira à noite até a cidade; sucesso, fracasso e descoberta aparecem
+  na cena.
 
 ## O que já existe
 

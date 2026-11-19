@@ -113,6 +113,39 @@ tr.dead { opacity: .5; }
 .end h1 { font-family: var(--title); color: #ffd98a; font-size: 26px; margin: 0 0 6px; }
 .end .big { font-size: 22px; }
 
+#bottombar .spacer { flex: 1; }
+#tip { border-color: var(--line); max-width: 300px; }
+#tip.atk { border-color: var(--danger); }
+#tip.move { border-color: #6aa0e0; }
+#tip.bad { border-color: #7a2a2a; }
+.good { color: var(--good); } .bad { color: #ff7a6a; }
+
+/* conselheiro */
+#advisor { position: fixed; top: 70px; left: 10px; width: 330px; max-width: calc(100vw - 360px); background: var(--panel); border: 2px solid var(--gold); z-index: 4; font-size: 18px; }
+#advisor:empty { display: none; }
+#advisor .adv-h { font-family: var(--title); font-size: 11px; color: #ffd98a; padding: 4px 8px; cursor: pointer; display: flex; justify-content: space-between; background: #2a2016; }
+#advisor .adv { padding: 4px 8px; border-top: 1px solid #332b40; line-height: 1.05; }
+#advisor .adv.click { cursor: pointer; }
+#advisor .adv.click:hover { background: #2e2838; }
+#advisor .adv.click::before { content: '▸ '; color: var(--gold); }
+#advisor.closed .adv { display: none; }
+.duel-tag { color: #ffb070; }
+ol.help li { margin-bottom: 6px; }
+
+/* cenas (batalha, duelo, espionagem) */
+.scene-back { position: fixed; inset: 0; background: rgba(0,0,0,.72); display: flex; align-items: center; justify-content: center; z-index: 50; }
+.scene { position: relative; width: min(960px, calc(100vw - 24px)); background: #0e0c14; border: 3px solid var(--accent); box-shadow: 0 0 0 3px #000, 0 12px 50px rgba(0,0,0,.7); }
+.scene canvas { display: block; width: 100%; aspect-ratio: 16 / 9; image-rendering: pixelated; }
+.scene-title { font-family: var(--title); font-size: 14px; padding: 6px 10px; color: #ffd98a; background: #1a1622; border-bottom: 2px solid var(--line); }
+.scene-cap { min-height: 30px; padding: 6px 12px; font-size: 21px; line-height: 1.1; }
+.scene-btns { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 10px; }
+.scene-btns:empty { display: none; }
+.scene-btns button { flex: 1 1 160px; font-size: 20px; padding: 6px 10px; text-align: left; }
+.scene-btns button small { display: block; color: var(--muted); font-size: 15px; }
+.scene-btns button.primary { text-align: center; flex: 0 0 auto; margin-left: auto; padding: 6px 30px; }
+.scene-btns button.dim { opacity: .75; }
+.scene-skip { position: absolute; top: 4px; right: 6px; font-size: 15px; padding: 1px 8px; }
+
 /* tela inicial */
 #setup { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 30%, #2a1f35, #0b0b10 70%); z-index: 40; overflow-y: auto; padding: 16px; }
 .setup-box { width: min(860px, 100%); text-align: center; }

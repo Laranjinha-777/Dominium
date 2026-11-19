@@ -404,9 +404,18 @@ export const EVENTS = [
     id: 'desafio', titulo: 'O Desafio do Campeão', peso: 2,
     texto: 'Um guerreiro brutal desafia {lider} pelo direito de governar, diante de todo o povo.',
     opcoes: [
-      { texto: 'Aceitar o duelo até a morte', ef: { axes: { guerra: 5, carnificina: 3, feral: 2 } } },
+      { texto: 'Aceitar o duelo até a morte', duelo: true, ef: { duelo: true, axes: { guerra: 5, carnificina: 3, feral: 2 } } },
       { texto: 'Exilar o desafiante', ef: { axes: { ordem: 5 } } },
       { texto: 'Convocar um conselho para decidir', ef: { axes: { liberdade: 5, ordem: 1 } } },
+    ],
+  },
+  {
+    id: 'duelo_campeoes', titulo: 'Duelo de Campeões', peso: 4, precisaInimigo: true, cond: (c, ctx) => ctx.atWar,
+    texto: 'Diante dos dois exércitos, o campeão de {inimigo} avança sozinho e grita um desafio. Seus soldados olham para você.',
+    opcoes: [
+      { texto: 'Mandar nosso campeão lutar', duelo: true, ef: { duelo: true, axes: { guerra: 3, carnificina: 2 } } },
+      { texto: 'Recusar e mandar os arqueiros', ef: { axes: { razao: 2, ordem: 2 }, happy: [-3, 4] } },
+      { texto: 'Fingir aceitar e emboscá-lo', ef: { axes: { sussurros: 4, guerra: 1 }, relacaoAlvo: -10 } },
     ],
   },
   {

@@ -4,15 +4,19 @@ import {
   createGame, unitsAt, unitsOf, citiesOf, cityAt, cityById, tileAt, dist, isMilitary, reachable, findPath, stepAlong,
   attack, attackTargetCiv, canFound, foundCity, killUnit, purgeDead, checkElimination, updateVisibility, checkVictory,
   resolveEvent, declareWar, makeTruce, makePact, aiAcceptsTruce, aiAcceptsPact, giveGift, secretOp, buyItem,
-  cityYields, previewAttack, unitName, N8, clamp, STATUS_LABEL, computeMetrics,
+  cityYields, previewAttack, unitName, N8, clamp, STATUS_LABEL, computeMetrics, moveCost,
 } from './game.js';
 import { endTurn } from './turn.js';
 import { Renderer } from './render.js';
 import { loadAssets, unitSprite } from './sprites.js';
 import {
-  renderTop, renderSide, renderFeed, processQueue, openSociety, openDiplomacy, openChronicle, showEnd,
+  renderTop, renderSide, renderFeed, renderAdvisor, processQueue, openSociety, openDiplomacy, openChronicle, showEnd,
   modal, modalOpen, choice, info, esc,
 } from './ui.js';
+import { playBattle, playSpy, scenesEnabled, setScenesEnabled } from './scenes.js';
+
+const sceneOpen = () => !!document.querySelector('.scene-back');
+const mouse = { x: 0, y: 0 };
 
 const $ = id => document.getElementById(id);
 
@@ -60,7 +64,7 @@ function start(opts) {
   const renderer = new Renderer($('map'), $('minimap'));
   app = {
     s, renderer, sel: null, overlay: {}, confirmedIdleTurn: -1,
-    refresh, action, resolveEvent: onResolveEvent, answerProposal, diplomacy, gameOver,
+    refresh, action, resolveEvent: onResolveEvent, answerProposal, diplomacy, gameOver, advisor,
   };
   window.__dominium = s; window.__app = app; // útil para depurar no console (F12)
   const p = s.civs[s.playerId];
@@ -73,7 +77,8 @@ function start(opts) {
   refresh();
   info('O Começo', `<p class="ev">Seu povo, <b>${esc(p.nome)}</b>, não passa de um bando de ${RACES[p.race].nome.toLowerCase()} ao redor de uma fogueira.</p>
     <p>Funde sua primeira cidade com os <b>colonos</b> (tecla <kbd>B</kbd>). Explore, cresça e enfrente os eventos: cada escolha empurra sua sociedade para um caminho — fé, razão, sangue, comércio... ou o Caos.</p>
-    <p class="muted">Vitória: derrotar todos os outros povos, ou firmar Pactos de Paz com todos os que restarem.</p>`);
+    <p class="muted">Vitória: derrotar todos os outros povos, ou firmar Pactos de Paz com todos os que restarem.</p>
+    <p class="muted">Perdido? O <b>Conselheiro</b> no canto superior esquerdo mostra o próximo passo, e o botão <b>?</b> explica tudo.</p>`);
   requestAnimationFrame(loop);
 }
 
@@ -119,7 +124,8 @@ function refresh() {
   }
   app.overlay = ov;
   $('tip').style.display = 'none';
-  renderTop(app); renderSide(app); renderFeed(app);
+  renderTop(app); renderSide(app); renderFeed(app); renderAdvisor(app);
+  $('btn-scenes').textContent = `Cenas: ${scenesEnabled() ? 'ligadas' : 'desligadas'}`;
 }
 
 // ------------------------------------------------------------ entrada
@@ -130,6 +136,9 @@ function bindInput() {
   window.addEventListener('resize', () => r.resize());
   cv.addEventListener('mousedown', e => { if (e.button === 0 || e.button === 1) { down = { x: e.clientX, y: e.clientY, cx: r.cam.x, cy: r.cam.y }; dragged = false; } });
   window.addEventListener('mousemove', e => {
+    mouse.x = e.clientX; mouse.y = e.clientY;
+    const tip = $('tip');
+    if (tip.style.display === 'block') { tip.style.left = `${e.clientX + 16}px`; tip.style.top = `${e.clientY + 16}px`; }
     if (down) {
       const dx = e.clientX - down.x, dy = e.clientY - down.y;
       if (Math.abs(dx) + Math.abs(dy) > 6) dragged = true;
@@ -162,6 +171,7 @@ function bindInput() {
     if (isTyping()) return;
     const k = e.key.toLowerCase();
     keys.add(k);
+    if (sceneOpen()) return;
     if (modalOpen()) { if (k === 'escape') { const x = document.querySelector('.modal .x'); x && x.click(); } return; }
     if (k === 'enter') onEndTurn();
     else if (k === 'n') nextUnit();
@@ -179,31 +189,81 @@ function bindInput() {
   $('btn-soc').addEventListener('click', () => openSociety(app));
   $('btn-log').addEventListener('click', () => openChronicle(app));
   $('btn-next').addEventListener('click', nextUnit);
+  $('btn-scenes').addEventListener('click', () => { setScenesEnabled(!scenesEnabled()); refresh(); });
+  $('btn-help').addEventListener('click', showHelp);
 }
 
+function showHelp() {
+  info('Como jogar', `
+    <ol class="help">
+      <li><b>Funde cidades.</b> Selecione os Colonos e aperte <kbd>B</kbd>.</li>
+      <li><b>Escolha a produção.</b> Clique numa cidade: treine unidades ou construa prédios. Cidades paradas mostram um <b style="color:#ffcc00">!</b>.</li>
+      <li><b>Mova com o clique direito.</b> A área clara mostra até onde a unidade vai neste turno; o cursor diz quantos turnos leva.</li>
+      <li><b>Ataque com o clique direito</b> num inimigo. O cursor mostra se a luta é vantajosa, equilibrada ou arriscada. A batalha aparece como uma cena.</li>
+      <li><b>Responda aos eventos.</b> Cada escolha empurra sua sociedade para um caminho (Fé, Razão, Sangue, Caos...). Alguns viram <b>duelos</b> que você luta de verdade: golpe forte vence finta, finta vence defesa, defesa vence golpe forte. Observe o que o inimigo faz antes — mas ele pode blefar.</li>
+      <li><b>Espione</b> com Agentes (era Chefatura): leve-os perto de uma cidade estrangeira para assassinar, sabotar ou incitar revolta.</li>
+      <li><b>Aperte Enter</b> para passar o turno. O <b>Conselheiro</b> (canto superior esquerdo) sempre diz o próximo passo.</li>
+    </ol>
+    <p class="muted">Vitória: derrotar todos os povos, ou ter Pacto de Paz com todos os que restarem (botão Diplomacia).</p>`);
+}
+
+function advisor(a) {
+  const s = app.s;
+  if (!a) return;
+  const [kind, id] = a.split(':');
+  if (kind === 'unit' || kind === 'city') {
+    const obj = kind === 'unit' ? s.units.find(u => u.id === Number(id)) : cityById(s, Number(id));
+    if (!obj) return;
+    select({ kind, id: obj.id });
+    app.renderer.centerOn(obj.x, obj.y);
+  } else if (kind === 'next') nextUnit();
+  else if (kind === 'soc') openSociety(app);
+}
+
+// dica que segue o cursor dizendo o que o clique vai fazer
 function onHover(tx, ty) {
   const u = selUnit(), s = app.s;
   const tip = $('tip');
   tip.style.display = 'none';
-  if (!u || u.civ !== s.playerId) return;
-  if (!tileAt(s, tx, ty)) return;
-  const tc = attackTargetCiv(s, u, tx, ty);
-  if (tc >= 0 && isMilitary(u) && dist(u.x, u.y, tx, ty) === 1) {
-    const pv = previewAttack(s, u, tx, ty);
+  const t = tileAt(s, tx, ty);
+  if (!t) return;
+  let html = null, cls = '';
+  if (u && u.civ === s.playerId) {
+    const tc = attackTargetCiv(s, u, tx, ty);
     const p = s.civs[s.playerId];
-    tip.innerHTML = `<b>Atacar ${esc(s.civs[tc].nome)}</b>${p.diplo[tc] !== 'guerra' ? '<br><span class="warn">(exige declarar guerra)</span>' : ''}
-      <br>Sua força ${pv.atk.toFixed(1)} × ${pv.def.toFixed(1)}<br>Dano causado ~${Math.round(pv.dD)} · sofrido ~${Math.round(pv.dA)}`;
-    const ts = app.renderer.ts;
-    tip.style.left = `${tx * ts - app.renderer.cam.x + ts + 6}px`;
-    tip.style.top = `${ty * ts - app.renderer.cam.y}px`;
-    tip.style.display = 'block';
-    app.overlay.path = null;
-    return;
+    if (tc >= 0 && isMilitary(u) && s.vis[ty * s.w + tx] === 2) {
+      const pv = previewAttack(s, u, tx, ty);
+      const r = pv.atk / Math.max(0.1, pv.def);
+      const [lbl, c] = pv.def === 0 ? ['alvo indefeso', 'good'] : r >= 1.3 ? ['vantagem', 'good'] : r >= 0.85 ? ['equilibrado', ''] : ['arriscado', 'bad'];
+      html = `<b>⚔ Atacar ${esc(s.civs[tc].nome)}</b> — <span class="${c}">${lbl}</span>
+        <br><small>dano causado ~${Math.round(pv.dD)} · sofrido ~${Math.round(pv.dA)}</small>
+        ${p.diplo[tc] !== 'guerra' ? '<br><span class="warn">exige declarar guerra</span>' : ''}
+        ${dist(u.x, u.y, tx, ty) > 1 ? '<br><small>vai se aproximar antes</small>' : ''}<br><small class="muted">clique direito</small>`;
+      cls = 'atk';
+      app.overlay.path = null;
+    } else if ((u.mov > 0 || u.path) && !(tx === u.x && ty === u.y)) {
+      const path = findPath(s, u, tx, ty);
+      app.overlay.path = path || null;
+      if (!path) { html = '✖ Não dá para ir até lá'; cls = 'bad'; }
+      else {
+        const civ = s.civs[u.civ], max = UNITS[u.type].mov;
+        let rem = u.mov, turns = 1;
+        for (const [x, y] of path) { if (rem <= 0) { turns++; rem = max; } rem = Math.max(0, rem - moveCost(civ, tileAt(s, x, y))); }
+        html = `➜ Mover${turns > 1 ? ` · <b>${turns} turnos</b>` : ' · este turno'}<br><small class="muted">clique direito</small>`;
+        cls = 'move';
+      }
+    }
+  } else {
+    const mine = unitsAt(s, tx, ty).filter(v => v.civ === s.playerId);
+    const c = cityAt(s, tx, ty);
+    if (mine.length) html = `Clique para selecionar ${esc(unitName(s, mine[0]))}`;
+    else if (c && c.civ === s.playerId) html = `Clique para abrir ${esc(c.nome)}`;
   }
-  if (u.mov > 0 || u.path) {
-    const p = findPath(s, u, tx, ty);
-    app.overlay.path = p || null;
-  }
+  if (!html) return;
+  tip.innerHTML = html;
+  tip.className = cls;
+  tip.style.left = `${mouse.x + 16}px`; tip.style.top = `${mouse.y + 16}px`;
+  tip.style.display = 'block';
 }
 
 function onClick(x, y) {
@@ -231,7 +291,7 @@ function onClick(x, y) {
 
 async function onOrder(x, y) {
   const s = app.s, u = selUnit();
-  if (!u || u.civ !== s.playerId || modalOpen()) return;
+  if (!u || u.civ !== s.playerId || modalOpen() || sceneOpen()) return;
   if (!tileAt(s, x, y) || (u.x === x && u.y === y)) return;
   const p = s.civs[s.playerId];
   const tc = attackTargetCiv(s, u, x, y);
@@ -253,7 +313,9 @@ async function onOrder(x, y) {
       if (i !== 0) return;
       declareWar(s, p, s.civs[tc]);
     }
-    attack(s, u, x, y);
+    $('tip').style.display = 'none';
+    const r = attack(s, u, x, y);
+    if (r?.battle && scenesEnabled()) await playBattle(s, r.battle);
     return afterAction();
   }
   const path = findPath(s, u, x, y);
@@ -288,7 +350,7 @@ function nextUnit() {
 
 async function onEndTurn() {
   const s = app.s;
-  if (modalOpen() || s.over) return;
+  if (modalOpen() || sceneOpen() || s.over) return;
   const idle = citiesOf(s, s.playerId).filter(c => !c.queue);
   if (idle.length && app.confirmedIdleTurn !== s.turn) {
     const i = await choice('Cidades ociosas', `${idle.map(c => c.nome).join(', ')} não está(ão) produzindo nada (a produção vira só 50% em ouro).`,
@@ -337,9 +399,11 @@ async function action(act, data = {}) {
       if (!u || u.type !== 'agente' || u.mov <= 0) return;
       const c = cityById(s, Number(data.city));
       if (!c) return;
-      const res = secretOp(s, p, s.civs[c.civ], data.op, c, u);
+      const target = s.civs[c.civ];
+      const res = secretOp(s, p, target, data.op, c, u);
       if (!u.dead) u.mov = 0;
-      await info(res.ok ? 'Operação bem-sucedida' : 'Operação fracassou', `<p class="ev">${esc(res.msg)}</p>`);
+      if (scenesEnabled()) await playSpy(s, { civ: p, target, op: data.op, city: c, res });
+      else await info(res.ok ? 'Operação bem-sucedida' : 'Operação fracassou', `<p class="ev">${esc(res.msg)}</p>`);
       return afterAction();
     }
     case 'diplo': openDiplomacy(app); return;
