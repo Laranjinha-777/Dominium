@@ -1,7 +1,7 @@
 // Orquestra a passagem de turno: jogador -> IAs -> mundo.
 import { UNITS } from './data.js';
 import {
-  processCivTurn, updateContacts, updateRelations, computePowerRatios, updateVisibility, checkVictory,
+  processCivTurn, progressWork, updateContacts, updateRelations, computePowerRatios, updateVisibility, checkVictory,
   checkElimination, purgeDead, stepAlong, citiesOf, cityAt, tileAt, isMilitary,
 } from './game.js';
 import { runAI } from './ai.js';
@@ -21,6 +21,7 @@ export function endTurn(s) {
   updateContacts(s);
   updateRelations(s);
   computePowerRatios(s);
+  progressWork(s);
   s.turn++;
   newTurnUnits(s);
   updateVisibility(s);
@@ -39,7 +40,7 @@ function newTurnUnits(s) {
       if (civ.race === 'vampiros') heal += 10; // imortais
       u.hp = Math.min(100, u.hp + heal);
     }
-    u.mov = UNITS[u.type].mov;
+    u.mov = u.work ? 0 : UNITS[u.type].mov;
     u.moved = false;
   }
   // ordens de movimento de vários turnos do jogador continuam sozinhas

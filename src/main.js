@@ -5,12 +5,13 @@ import {
   attack, attackTargetCiv, canFound, foundCity, killUnit, purgeDead, checkElimination, updateVisibility, checkVictory,
   resolveEvent, declareWar, makeTruce, makePact, aiAcceptsTruce, aiAcceptsPact, giveGift, secretOp, buyItem,
   cityYields, previewAttack, unitName, N8, clamp, STATUS_LABEL, computeMetrics, moveCost,
+  tradeMat, startImprovement, pillage, canPillage, improvementOptions,
 } from './game.js';
 import { endTurn } from './turn.js';
 import { Renderer } from './render.js';
 import { loadAssets, unitSprite } from './sprites.js';
 import {
-  renderTop, renderSide, renderFeed, renderAdvisor, processQueue, openSociety, openDiplomacy, openChronicle, showEnd,
+  renderTop, renderSide, renderFeed, renderAdvisor, processQueue, openSociety, openResources, openDiplomacy, openChronicle, showEnd,
   modal, modalOpen, choice, info, esc,
 } from './ui.js';
 import { playBattle, playSpy, scenesEnabled, setScenesEnabled } from './scenes.js';
@@ -64,7 +65,8 @@ function start(opts) {
   const renderer = new Renderer($('map'), $('minimap'));
   app = {
     s, renderer, sel: null, overlay: {}, confirmedIdleTurn: -1,
-    refresh, action, resolveEvent: onResolveEvent, answerProposal, diplomacy, gameOver, advisor,
+    refresh, action, resolveEvent: onResolveEvent, answerProposal, diplomacy, gameOver, advisor, toast,
+    trade: (k, q) => { const err = tradeMat(s, s.civs[s.playerId], k, q); refresh(); return err; },
   };
   window.__dominium = s; window.__app = app; // útil para depurar no console (F12)
   const p = s.civs[s.playerId];
@@ -125,6 +127,7 @@ function refresh() {
   app.overlay = ov;
   $('tip').style.display = 'none';
   renderTop(app); renderSide(app); renderFeed(app); renderAdvisor(app);
+  document.documentElement.style.setProperty('--top', `${$('topbar').offsetHeight + 8}px`);
   $('btn-scenes').textContent = `Cenas: ${scenesEnabled() ? 'ligadas' : 'desligadas'}`;
 }
 
@@ -188,9 +191,10 @@ function bindInput() {
   $('btn-diplo').addEventListener('click', () => openDiplomacy(app));
   $('btn-soc').addEventListener('click', () => openSociety(app));
   $('btn-log').addEventListener('click', () => openChronicle(app));
-  $('btn-next').addEventListener('click', nextUnit);
+  $('btn-next').addEventListener('click', () => nextUnit());
   $('btn-scenes').addEventListener('click', () => { setScenesEnabled(!scenesEnabled()); refresh(); });
   $('btn-help').addEventListener('click', showHelp);
+  $('btn-res').addEventListener('click', () => openResources(app));
 }
 
 function showHelp() {
@@ -201,6 +205,7 @@ function showHelp() {
       <li><b>Mova com o clique direito.</b> A área clara mostra até onde a unidade vai neste turno; o cursor diz quantos turnos leva.</li>
       <li><b>Ataque com o clique direito</b> num inimigo. O cursor mostra se a luta é vantajosa, equilibrada ou arriscada. A batalha aparece como uma cena.</li>
       <li><b>Responda aos eventos.</b> Cada escolha empurra sua sociedade para um caminho (Fé, Razão, Sangue, Caos...). Alguns viram <b>duelos</b> que você luta de verdade: golpe forte vence finta, finta vence defesa, defesa vence golpe forte. Observe o que o inimigo faz antes — mas ele pode blefar.</li>
+      <li><b>Junte materiais.</b> Madeira, pedra e ferro pagam prédios e tropas. Treine <b>Trabalhadores</b> e construa serrarias, pedreiras e minas. Falta algo? Compre no painel <b>Recursos</b>.</li>
       <li><b>Espione</b> com Agentes (era Chefatura): leve-os perto de uma cidade estrangeira para assassinar, sabotar ou incitar revolta.</li>
       <li><b>Aperte Enter</b> para passar o turno. O <b>Conselheiro</b> (canto superior esquerdo) sempre diz o próximo passo.</li>
     </ol>
@@ -218,6 +223,7 @@ function advisor(a) {
     app.renderer.centerOn(obj.x, obj.y);
   } else if (kind === 'next') nextUnit();
   else if (kind === 'soc') openSociety(app);
+  else if (kind === 'res') openResources(app);
 }
 
 // dica que segue o cursor dizendo o que o clique vai fazer
@@ -337,10 +343,10 @@ async function afterAction() {
   await processQueue(app);
 }
 
-function nextUnit() {
+function nextUnit(quiet = false) {
   const s = app.s;
   const list = unitsOf(s, s.playerId).filter(u => u.mov > 0 && !u.fortified && !u.path);
-  if (!list.length) { toast('Nenhuma unidade aguardando ordens.'); return; }
+  if (!list.length) { if (!quiet) toast('Nenhuma unidade aguardando ordens.'); else refresh(); return; }
   const cur = selUnit();
   const i = cur ? list.indexOf(cur) : -1;
   const u = list[(i + 1) % list.length];
@@ -407,6 +413,17 @@ async function action(act, data = {}) {
       return afterAction();
     }
     case 'diplo': openDiplomacy(app); return;
+    case 'resources': openResources(app); return;
+    case 'improve': {
+      if (!u || u.type !== 'trabalhador' || u.civ !== p.id) return;
+      if (!improvementOptions(s, u).includes(data.imp)) return;
+      if (u.mov <= 0) return toast('Sem movimento neste turno. Tente no próximo.');
+      startImprovement(s, u, data.imp);
+      nextUnit(true);
+      break;
+    }
+    case 'cancelwork': if (u?.work) u.work = null; break;
+    case 'pillage': if (u && canPillage(s, u)) { pillage(s, u); return afterAction(); } return;
   }
   refresh();
 }

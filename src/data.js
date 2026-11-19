@@ -33,11 +33,11 @@ export const RESOURCES = {
   madeira: { nome: 'Madeira Nobre', tier: 'base', prod: 2, terrenos: ['floresta'], cor: '#7a4a22' },
   pedra: { nome: 'Pedra', tier: 'base', prod: 2, terrenos: ['colina', 'planicie', 'deserto'], cor: '#bdbdbd' },
   peixe: { nome: 'Peixe', tier: 'base', food: 2, terrenos: ['agua'], cor: '#9fd3ff' },
-  ferro: { nome: 'Ferro', tier: 'avancado', prod: 2, terrenos: ['colina', 'deserto', 'planicie'], cor: '#7d8ea8', efeito: '+15% força militar' },
-  cavalos: { nome: 'Cavalos', tier: 'avancado', food: 1, prod: 1, terrenos: ['planicie'], cor: '#c08850', efeito: 'Libera cavalaria' },
+  ferro: { nome: 'Ferro', tier: 'avancado', prod: 2, terrenos: ['colina', 'deserto', 'planicie'], cor: '#7d8ea8', efeito: '+15% força militar · precisa de Mina' },
+  cavalos: { nome: 'Cavalos', tier: 'avancado', food: 1, prod: 1, terrenos: ['planicie'], cor: '#c08850', efeito: 'Libera cavalaria · precisa de Pasto' },
   ouro: { nome: 'Ouro', tier: 'avancado', gold: 3, terrenos: ['colina', 'deserto'], cor: '#ffd700' },
-  cristal: { nome: 'Cristal Arcano', tier: 'endgame', gold: 1, terrenos: ['colina', 'pantano', 'deserto'], cor: '#7fe0ff', efeito: '+12 educação, +20% progresso' },
-  obsidiana: { nome: 'Obsidiana Sombria', tier: 'endgame', prod: 3, terrenos: ['colina', 'deserto', 'planicie'], cor: '#3b2a4a', efeito: '+20% força das unidades de elite' },
+  cristal: { nome: 'Cristal Arcano', tier: 'endgame', gold: 1, terrenos: ['colina', 'pantano', 'deserto'], cor: '#7fe0ff', efeito: '+12 educação, +20% progresso · precisa de Mina' },
+  obsidiana: { nome: 'Obsidiana Sombria', tier: 'endgame', prod: 3, terrenos: ['colina', 'deserto', 'planicie'], cor: '#3b2a4a', efeito: '+20% força das unidades de elite · precisa de Mina' },
   veu: { nome: 'Fragmento do Véu', tier: 'endgame', gold: 1, terrenos: ['pantano', 'deserto', 'planicie', 'floresta'], cor: '#d03cff', efeito: 'O Caos sussurra: puxa a sociedade para os Quatro Maiores' },
 };
 
@@ -85,7 +85,7 @@ export const RACES = {
     tendencia: { fe: 1, razao: 1, ordem: 1, comercio: 1, liberdade: 0.8, integracao: 0.7, guerra: 0.6 },
     cidades: ['Aldmar', 'Velbrook', 'Durnhal', 'Brenmoor', 'Ostavel', 'Lúmen', 'Carvanha', 'Héstia', 'Rocamora', 'Valtério', 'Santorém', 'Pedralva'],
     nomes: [['Al', 'Bel', 'Cas', 'Dor', 'Ed', 'Gar', 'Hal', 'Ivo', 'Lor', 'Mar', 'Ot', 'Ral', 'Ser', 'Tor', 'Val'], ['aric', 'beth', 'dor', 'mund', 'ric', 'win', 'ius', 'ard', 'ena', 'ilda']],
-    unidades: { guerreiro: 'Guerreiro Tribal', lanceiro: 'Lanceiro', soldado: 'Soldado', cavaleiro: 'Cavaleiro', veterano: 'Veterano', legiao: 'Legião', colono: 'Colonos', agente: 'Espião' },
+    unidades: { guerreiro: 'Guerreiro Tribal', lanceiro: 'Lanceiro', soldado: 'Soldado', cavaleiro: 'Cavaleiro', veterano: 'Veterano', legiao: 'Legião', colono: 'Colonos', trabalhador: 'Trabalhadores', agente: 'Espião' },
   },
   vampiros: {
     nome: 'Vampiros', povo: 'Ninho',
@@ -98,7 +98,7 @@ export const RACES = {
     tendencia: { sangue: 2, ordem: 1, feral: 1.4, sussurros: 0.6, guerra: 0.8 },
     cidades: ['Noctúria', 'Sangrael', 'Umbravel', 'Morvaya', 'Velmorra', 'Cripta Rubra', 'Drakmar', 'Tenebra', 'Szalvár', 'Corvalis', 'Nyxhollow', 'Lúgubre'],
     nomes: [['Mor', 'Vla', 'Sze', 'Ny', 'Dra', 'Ka', 'Lu', 'Vre', 'Xa', 'Ze'], ['lak', 'kov', 'ra', 'thos', 'mir', 'gor', 'vain', 'lys', 'dra']],
-    unidades: { guerreiro: 'Ghoul Faminto', lanceiro: 'Caçador Noturno', soldado: 'Cria de Sangue', cavaleiro: 'Cavaleiro Pálido', veterano: 'Senhor da Noite', legiao: 'Hoste Imortal', colono: 'Rebanho Errante', agente: 'Sombra' },
+    unidades: { guerreiro: 'Ghoul Faminto', lanceiro: 'Caçador Noturno', soldado: 'Cria de Sangue', cavaleiro: 'Cavaleiro Pálido', veterano: 'Senhor da Noite', legiao: 'Hoste Imortal', colono: 'Rebanho Errante', trabalhador: 'Servos Ghouls', agente: 'Sombra' },
   },
   demonios: {
     nome: 'Demônios', povo: 'Horda',
@@ -111,7 +111,7 @@ export const RACES = {
     tendencia: { decadencia: 1.3, carnificina: 1.3, sussurros: 1.3, desejo: 1.3, guerra: 1, feral: 0.6 },
     cidades: ['Fendarax', 'Gehroth', 'Abismo Rubro', 'Malgorath', 'Ul-Khazar', 'Pira Negra', 'Vórtex', 'Zhar-Moloch', 'Cinzal', 'Thrangor', 'Escarcéu', 'Nihilor'],
     nomes: [['Az', 'Bal', 'Ghor', 'Kha', 'Mal', 'Ur', 'Xar', 'Zag', 'Bel', 'Nar'], ['goth', 'zeth', 'rax', 'khul', 'moth', 'ziel', 'thar', 'gul']],
-    unidades: { guerreiro: 'Diabrete', lanceiro: 'Possuído', soldado: 'Demônio Menor', cavaleiro: 'Montaria Infernal', veterano: 'Arauto do Véu', legiao: 'Hoste Infernal', colono: 'Cultistas Errantes', agente: 'Sussurrador' },
+    unidades: { guerreiro: 'Diabrete', lanceiro: 'Possuído', soldado: 'Demônio Menor', cavaleiro: 'Montaria Infernal', veterano: 'Arauto do Véu', legiao: 'Hoste Infernal', colono: 'Cultistas Errantes', trabalhador: 'Escravos Possessos', agente: 'Sussurrador' },
   },
   bestiais: {
     nome: 'Bestiais', povo: 'Clã',
@@ -124,7 +124,7 @@ export const RACES = {
     tendencia: { feral: 1.5, guerra: 1.3, fe: 0.7, integracao: 0.5, carnificina: 0.5 },
     cidades: ['Garra Funda', 'Uivo Alto', 'Toca do Javali', 'Chifre Partido', 'Brejo Rugidor', 'Pedra Mordida', 'Gruta Funda', 'Presa Velha', 'Rocha Sangue', 'Trilha Selvagem', 'Covil Musgo', 'Monte Urro'],
     nomes: [['Gru', 'Kra', 'Ur', 'Tha', 'Bro', 'Gna', 'Rok', 'Vu', 'Hra', 'Mo'], ['ak', 'gor', 'nash', 'tusk', 'rok', 'gar', 'hul', 'mak']],
-    unidades: { guerreiro: 'Bruto Mutante', lanceiro: 'Caçador Chifrudo', soldado: 'Guerreiro da Matilha', cavaleiro: 'Cavalgador de Feras', veterano: 'Alfa Mutante', legiao: 'Grande Matilha', colono: 'Clã Nômade', agente: 'Rastreador' },
+    unidades: { guerreiro: 'Bruto Mutante', lanceiro: 'Caçador Chifrudo', soldado: 'Guerreiro da Matilha', cavaleiro: 'Cavalgador de Feras', veterano: 'Alfa Mutante', legiao: 'Grande Matilha', colono: 'Clã Nômade', trabalhador: 'Coletores do Clã', agente: 'Rastreador' },
   },
   goblins: {
     nome: 'Goblins', povo: 'Bando',
@@ -137,7 +137,7 @@ export const RACES = {
     tendencia: { comercio: 1.5, guerra: 1.2, razao: 0.8, feral: 0.7 },
     cidades: ['Zigzagópolis', 'Lixão Real', 'Grizzbag', 'Ferroveio', 'Trapaçal', 'Snikvila', 'Porca Torta', 'Buracão', 'Engrenópolis', 'Fumacinha', 'Ratazal', 'Morro Torto'],
     nomes: [['Sni', 'Gri', 'Zog', 'Nat', 'Bik', 'Skra', 'Wiz', 'Gob', 'Ruk', 'Fiz'], ['zit', 'bag', 'nob', 'gle', 'snik', 'wak', 'tik', 'gob']],
-    unidades: { guerreiro: 'Goblin com Porrete', lanceiro: 'Goblin Lanceiro', soldado: 'Bando de Saque', cavaleiro: 'Montador de Lobo', veterano: 'Chefe Goblin', legiao: 'Turba Mecânica', colono: 'Caravana Goblin', agente: 'Ladrão Goblin' },
+    unidades: { guerreiro: 'Goblin com Porrete', lanceiro: 'Goblin Lanceiro', soldado: 'Bando de Saque', cavaleiro: 'Montador de Lobo', veterano: 'Chefe Goblin', legiao: 'Turba Mecânica', colono: 'Caravana Goblin', trabalhador: 'Peões Goblins', agente: 'Ladrão Goblin' },
   },
 };
 
@@ -155,38 +155,97 @@ export function raceRelation(a, b) {
 
 // ----------------------------------------------------------- UNIDADES
 export const TIERS = ['guerreiro', 'lanceiro', 'soldado', 'veterano', 'legiao'];
+// mat: materiais gastos quando a unidade fica pronta (além da produção)
 export const UNITS = {
-  guerreiro: { nome: 'Guerreiro', tipo: 'militar', str: 6, mov: 2, custo: 18, era: 0 },
-  lanceiro: { nome: 'Lanceiro', tipo: 'militar', str: 10, mov: 2, custo: 28, era: 1 },
-  soldado: { nome: 'Soldado', tipo: 'militar', str: 15, mov: 2, custo: 40, era: 2 },
-  cavaleiro: { nome: 'Cavaleiro', tipo: 'militar', str: 17, mov: 3, custo: 48, era: 2, recurso: 'cavalos' },
-  veterano: { nome: 'Veterano', tipo: 'militar', str: 23, mov: 2, custo: 56, era: 3 },
-  legiao: { nome: 'Legião', tipo: 'militar', str: 32, mov: 2, custo: 72, era: 4 },
-  elite: { nome: 'Elite', tipo: 'militar', str: 0, mov: 2, custo: 0, era: 1 }, // definida pela facção
-  colono: { nome: 'Colonos', tipo: 'colono', str: 0, mov: 2, custo: 32, era: 0, pop: 1 },
+  guerreiro: { nome: 'Guerreiro', tipo: 'militar', str: 6, mov: 2, custo: 18, era: 0, mat: { madeira: 3 } },
+  lanceiro: { nome: 'Lanceiro', tipo: 'militar', str: 10, mov: 2, custo: 28, era: 1, mat: { madeira: 6 } },
+  soldado: { nome: 'Soldado', tipo: 'militar', str: 15, mov: 2, custo: 40, era: 2, mat: { ferro: 4, madeira: 2 } },
+  cavaleiro: { nome: 'Cavaleiro', tipo: 'militar', str: 17, mov: 3, custo: 48, era: 2, recurso: 'cavalos', mat: { ferro: 3 } },
+  veterano: { nome: 'Veterano', tipo: 'militar', str: 23, mov: 2, custo: 56, era: 3, mat: { ferro: 7 } },
+  legiao: { nome: 'Legião', tipo: 'militar', str: 32, mov: 2, custo: 72, era: 4, mat: { ferro: 10, pedra: 4 } },
+  elite: { nome: 'Elite', tipo: 'militar', str: 0, mov: 2, custo: 0, era: 1, mat: { ferro: 5 } }, // definida pela facção
+  colono: { nome: 'Colonos', tipo: 'colono', str: 0, mov: 2, custo: 32, era: 0, pop: 1, mat: { madeira: 8 } },
+  trabalhador: { nome: 'Trabalhadores', tipo: 'trabalhador', str: 0, mov: 2, custo: 20, era: 0 },
   agente: { nome: 'Agente', tipo: 'agente', str: 1, mov: 3, custo: 26, era: 1 },
 };
+
+// ----------------------------------------------------------- MATERIAIS
+// Estoque do povo inteiro. Vêm dos tiles trabalhados pelas cidades — muito
+// mais quando há uma melhoria (serraria, pedreira, mina...) feita por Trabalhadores.
+// preco: ouro por unidade no mercado. raro: não se compra, só se extrai.
+export const MATERIALS = {
+  madeira: { nome: 'Madeira', cor: '#b07a3a', preco: 2, cap: 80 },
+  pedra: { nome: 'Pedra', cor: '#b8b8b8', preco: 2, cap: 80 },
+  ferro: { nome: 'Ferro', cor: '#8ea0c0', preco: 5, cap: 40 },
+  cristal: { nome: 'Cristal Arcano', cor: '#7fe0ff', preco: 14, cap: 20, raro: true },
+  obsidiana: { nome: 'Obsidiana', cor: '#8a60b0', preco: 14, cap: 20, raro: true },
+  essencia: { nome: 'Essência do Véu', cor: '#e050ff', preco: 16, cap: 20, raro: true },
+};
+
+// ----------------------------------------------------------- MELHORIAS DE TERRENO
+// Construídas por Trabalhadores no território do povo. ok(tile) diz onde cabem.
+export const IMPROVEMENTS = {
+  fazenda: {
+    nome: 'Fazenda', turnos: 3, desc: '+1 comida (+2 no trigo)',
+    ok: t => (t.t === 'planicie' || t.t === 'deserto') && (!t.res || t.res === 'trigo'),
+    y: t => ({ f: t.res === 'trigo' ? 2 : 1 }),
+  },
+  serraria: {
+    nome: 'Serraria', turnos: 3, desc: '+2 madeira (+3 na madeira nobre)',
+    ok: t => t.t === 'floresta' && (!t.res || t.res === 'madeira'),
+    y: t => ({ mat: { madeira: t.res === 'madeira' ? 3 : 2 } }),
+  },
+  pedreira: {
+    nome: 'Pedreira', turnos: 4, desc: '+2 pedra, +1 produção (+3 pedra na jazida)',
+    ok: t => (t.t === 'colina' && !t.res) || t.res === 'pedra',
+    y: t => ({ p: 1, mat: { pedra: t.res === 'pedra' ? 3 : 2 } }),
+  },
+  mina: {
+    nome: 'Mina', turnos: 5, desc: 'Extrai ferro, ouro, cristal ou obsidiana',
+    ok: t => ['ferro', 'ouro', 'cristal', 'obsidiana'].includes(t.res),
+    y: t => t.res === 'ferro' ? { p: 1, mat: { ferro: 2 } }
+      : t.res === 'ouro' ? { p: 1, g: 2 }
+        : t.res === 'cristal' ? { mat: { cristal: 1 } }
+          : { p: 1, mat: { obsidiana: 1 } },
+  },
+  pasto: {
+    nome: 'Pasto', turnos: 3, desc: '+1 comida, +1 produção · cavalos liberam cavalaria',
+    ok: t => t.res === 'cavalos' || t.res === 'caca',
+    y: () => ({ f: 1, p: 1 }),
+  },
+  fenda: {
+    nome: 'Altar da Fenda', turnos: 5, desc: 'Colhe Essência do Véu · puxa para o Caos',
+    ok: t => t.res === 'veu',
+    y: () => ({ mat: { essencia: 1 } }),
+  },
+};
+// recursos estratégicos só valem (bônus, unidades) se tiverem a melhoria certa
+export const NEEDS_IMPROVEMENT = { ferro: 'mina', cavalos: 'pasto', cristal: 'mina', obsidiana: 'mina', ouro: 'mina', veu: 'fenda' };
 
 // ----------------------------------------------------------- CONSTRUÇÕES
 // axes: quanto a construção "puxa" a sociedade por turno em cada eixo.
 export const BUILDINGS = {
-  celeiro: { nome: 'Celeiro', custo: 24, era: 0, food: 2, desc: '+2 comida' },
-  oficina: { nome: 'Oficina', custo: 30, era: 0, prod: 2, desc: '+2 produção' },
-  templo: { nome: 'Templo', custo: 34, era: 0, happy: 5, axes: { fe: 0.35 }, desc: '+5 felicidade · puxa para a Fé' },
-  fogueira: { nome: 'Fogueira Ancestral', custo: 20, era: 0, happy: 3, axes: { feral: 0.25 }, desc: '+3 felicidade · puxa para a Selvageria' },
-  mercado: { nome: 'Mercado', custo: 44, era: 1, gold: 3, axes: { comercio: 0.35 }, desc: '+3 ouro · puxa para o Comércio' },
-  biblioteca: { nome: 'Biblioteca', custo: 44, era: 1, edu: 10, axes: { razao: 0.35 }, desc: '+10 educação · puxa para a Razão' },
-  quartel: { nome: 'Quartel', custo: 38, era: 1, axes: { guerra: 0.3 }, veteranos: true, desc: 'Unidades nascem veteranas (+10%) · puxa para o Belicismo' },
-  muralha: { nome: 'Muralha', custo: 48, era: 1, security: 8, axes: { ordem: 0.15 }, desc: 'Defesa da cidade +60% · +8 segurança' },
-  tribunal: { nome: 'Tribunal', custo: 40, era: 1, security: 6, axes: { ordem: 0.35 }, desc: '+6 segurança · puxa para a Ordem' },
-  praca: { nome: 'Praça dos Povos', custo: 40, era: 1, happy: 3, axes: { integracao: 0.3, liberdade: 0.15 }, desc: '+3 felicidade · puxa para Integração e Liberdade' },
-  altar: { nome: 'Altar Profano', custo: 38, era: 1, happy: 3, axes: { decadencia: 0.15, carnificina: 0.15, sussurros: 0.15, desejo: 0.15 }, desc: '+3 felicidade · abre as portas aos Quatro Maiores', cond: civ => civ.race === 'demonios' || chaosTotal(civ.axes) >= 10 },
-  camara: { nome: 'Câmara de Sangue', custo: 40, era: 1, happy: 5, axes: { sangue: 0.4 }, raca: 'vampiros', desc: '+5 felicidade · sacia a Fome · puxa para o Sangue' },
-  arena: { nome: 'Arena', custo: 50, era: 2, happy: 4, axes: { guerra: 0.25, carnificina: 0.15 }, desc: '+4 felicidade · puxa para o Belicismo (e Vastrak)' },
-  forja: { nome: 'Forja', custo: 56, era: 2, prod: 4, desc: '+4 produção' },
-  universidade: { nome: 'Universidade', custo: 70, era: 3, edu: 18, axes: { razao: 0.5 }, desc: '+18 educação · puxa forte para a Razão' },
-  catedral: { nome: 'Catedral', custo: 70, era: 3, happy: 9, axes: { fe: 0.5, ordem: 0.2 }, desc: '+9 felicidade · puxa forte para a Fé' },
-  cambio: { nome: 'Casa de Câmbio', custo: 70, era: 3, gold: 6, axes: { comercio: 0.5 }, desc: '+6 ouro · puxa forte para o Comércio' },
+  celeiro: { nome: 'Celeiro', custo: 24, era: 0, food: 2, mat: { madeira: 8 }, desc: '+2 comida' },
+  oficina: { nome: 'Oficina', custo: 30, era: 0, prod: 2, mat: { madeira: 12 }, desc: '+2 produção' },
+  armazem: { nome: 'Armazém', custo: 26, era: 0, armazem: true, mat: { madeira: 15 }, desc: '+40 de capacidade em cada material' },
+  templo: { nome: 'Templo', custo: 34, era: 0, happy: 5, axes: { fe: 0.35 }, mat: { pedra: 12 }, desc: '+5 felicidade · puxa para a Fé' },
+  fogueira: { nome: 'Fogueira Ancestral', custo: 20, era: 0, happy: 3, axes: { feral: 0.25 }, mat: { madeira: 5 }, desc: '+3 felicidade · puxa para a Selvageria' },
+  mercado: { nome: 'Mercado', custo: 44, era: 1, gold: 3, axes: { comercio: 0.35 }, mercado: true, mat: { madeira: 12, pedra: 8 }, desc: '+3 ouro · preços melhores no comércio de materiais' },
+  biblioteca: { nome: 'Biblioteca', custo: 44, era: 1, edu: 10, axes: { razao: 0.35 }, mat: { madeira: 10, pedra: 12 }, desc: '+10 educação · puxa para a Razão' },
+  quartel: { nome: 'Quartel', custo: 38, era: 1, axes: { guerra: 0.3 }, veteranos: true, mat: { madeira: 18 }, desc: 'Unidades nascem veteranas (+10%) · puxa para o Belicismo' },
+  muralha: { nome: 'Muralha', custo: 48, era: 1, security: 8, axes: { ordem: 0.15 }, mat: { pedra: 35 }, desc: 'Defesa da cidade +60% · +8 segurança' },
+  tribunal: { nome: 'Tribunal', custo: 40, era: 1, security: 6, axes: { ordem: 0.35 }, mat: { pedra: 18 }, desc: '+6 segurança · puxa para a Ordem' },
+  praca: { nome: 'Praça dos Povos', custo: 40, era: 1, happy: 3, axes: { integracao: 0.3, liberdade: 0.15 }, mat: { pedra: 14 }, desc: '+3 felicidade · puxa para Integração e Liberdade' },
+  altar: { nome: 'Altar Profano', custo: 38, era: 1, happy: 3, axes: { decadencia: 0.15, carnificina: 0.15, sussurros: 0.15, desejo: 0.15 }, mat: { pedra: 10 }, desc: '+3 felicidade · abre as portas aos Quatro Maiores', cond: civ => civ.race === 'demonios' || chaosTotal(civ.axes) >= 10 },
+  camara: { nome: 'Câmara de Sangue', custo: 40, era: 1, happy: 5, axes: { sangue: 0.4 }, raca: 'vampiros', mat: { pedra: 14 }, desc: '+5 felicidade · sacia a Fome · puxa para o Sangue' },
+  arena: { nome: 'Arena', custo: 50, era: 2, happy: 4, axes: { guerra: 0.25, carnificina: 0.15 }, mat: { pedra: 30 }, desc: '+4 felicidade · puxa para o Belicismo (e Vastrak)' },
+  forja: { nome: 'Forja', custo: 56, era: 2, prod: 4, mat: { pedra: 20, ferro: 8 }, desc: '+4 produção' },
+  portal: { nome: 'Portal do Véu', custo: 60, era: 2, happy: 6, axes: { decadencia: 0.3, carnificina: 0.3, sussurros: 0.3, desejo: 0.3 }, mat: { pedra: 20, essencia: 3 }, desc: '+6 felicidade · o Caos jorra para dentro do povo', cond: civ => civ.race === 'demonios' || chaosTotal(civ.axes) >= 15 },
+  universidade: { nome: 'Universidade', custo: 70, era: 3, edu: 18, axes: { razao: 0.5 }, mat: { pedra: 35, madeira: 20 }, desc: '+18 educação · puxa forte para a Razão' },
+  catedral: { nome: 'Catedral', custo: 70, era: 3, happy: 9, axes: { fe: 0.5, ordem: 0.2 }, mat: { pedra: 55 }, desc: '+9 felicidade · puxa forte para a Fé' },
+  cambio: { nome: 'Casa de Câmbio', custo: 70, era: 3, gold: 6, axes: { comercio: 0.5 }, mat: { pedra: 25, madeira: 20 }, desc: '+6 ouro · puxa forte para o Comércio' },
+  torre: { nome: 'Torre Arcana', custo: 80, era: 3, edu: 25, axes: { razao: 0.3, sussurros: 0.2 }, mat: { pedra: 30, cristal: 4 }, desc: '+25 educação · exige Cristal Arcano' },
+  forja_sombria: { nome: 'Forja Sombria', custo: 80, era: 3, prod: 3, sombria: true, mat: { pedra: 25, obsidiana: 4 }, desc: '+3 produção · unidades daqui nascem +25% mais fortes · exige Obsidiana' },
 };
 
 // ----------------------------------------------------------- FACÇÕES
@@ -379,6 +438,7 @@ export const EVENTS = [
     opcoes: [
       { texto: 'Estudá-la a fundo', ef: { axes: { razao: 8 }, progresso: 20 } },
       { texto: 'Destruí-la como heresia', ef: { axes: { fe: 5, ordem: 2 } } },
+      { texto: 'Derreter o metal', ef: { axes: { comercio: 3, guerra: 2 }, mat: { ferro: 10 } } },
       { texto: 'Vendê-la a mercadores', ef: { axes: { comercio: 6 }, gold: 40 } },
     ],
   },
@@ -416,6 +476,24 @@ export const EVENTS = [
       { texto: 'Mandar nosso campeão lutar', duelo: true, ef: { duelo: true, axes: { guerra: 3, carnificina: 2 } } },
       { texto: 'Recusar e mandar os arqueiros', ef: { axes: { razao: 2, ordem: 2 }, happy: [-3, 4] } },
       { texto: 'Fingir aceitar e emboscá-lo', ef: { axes: { sussurros: 4, guerra: 1 }, relacaoAlvo: -10 } },
+    ],
+  },
+  {
+    id: 'floresta', titulo: 'A Floresta Antiga', peso: 2,
+    texto: 'Lenhadores de {capital} chegam a um bosque de árvores milenares. Os mais velhos dizem que ali moram espíritos.',
+    opcoes: [
+      { texto: 'Derrubar tudo', ef: { mat: { madeira: 45 }, axes: { razao: 2, comercio: 2 } } },
+      { texto: 'Cortar só o necessário', ef: { mat: { madeira: 15 }, axes: { ordem: 2 } } },
+      { texto: 'Declarar o bosque sagrado', ef: { axes: { fe: 4, feral: 3 }, happy: [4, 5] } },
+    ],
+  },
+  {
+    id: 'veio', titulo: 'Veio Exposto', peso: 2, cond: c => c.era >= 1,
+    texto: 'Um desmoronamento revela um veio de metal perto de {capital}. Vai acabar logo, mas é rico.',
+    opcoes: [
+      { texto: 'Arrancar tudo com trabalho forçado', ef: { mat: { ferro: 18, pedra: 15 }, axes: { ordem: 3, sangue: 2 }, happy: [-4, 5] } },
+      { texto: 'Pagar mineiros', ef: { mat: { ferro: 12, pedra: 10 }, gold: -20, axes: { comercio: 3 } } },
+      { texto: 'Oferecer o metal aos deuses', ef: { axes: { fe: 5 }, happy: [3, 4] } },
     ],
   },
   {

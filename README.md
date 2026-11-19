@@ -40,6 +40,25 @@ O **Conselheiro** (canto superior esquerdo) sempre mostra o próximo passo, e cl
 até o lugar certo. O botão **?** explica o jogo. O cursor diz o que o clique direito vai fazer
 (mover e em quantos turnos, ou atacar e se a luta é vantajosa).
 
+## Materiais e construção
+
+- **6 materiais** num estoque do povo inteiro: Madeira, Pedra, Ferro e os raros Cristal Arcano,
+  Obsidiana e Essência do Véu. Prédios e tropas custam produção **e** material; sem material a
+  obra para (a cidade avisa o que falta).
+- **De onde vêm:** dos tiles que as cidades trabalham (floresta = madeira, colina/montanha = pedra)
+  e muito mais das **melhorias** que os **Trabalhadores** constroem no seu território: Fazenda,
+  Serraria, Pedreira, Mina, Pasto e Altar da Fenda (cada uma leva alguns turnos, com barra de
+  progresso no mapa).
+- **Recursos estratégicos precisam de melhoria:** ferro, cristal e obsidiana só com Mina; cavalos
+  com Pasto; o Véu com Altar da Fenda. Sem isso, nada de bônus ou de unidades que dependem deles.
+- **Estoque tem limite** (cresce com cidades e Armazéns). O excedente pode ser vendido.
+- **Painel Recursos:** estoque, ganho por turno, compra e venda (o Mercado melhora os preços).
+  Materiais raros não se compram: só extraindo — por isso vale ir buscá-los longe.
+- **Guerra econômica:** tropas em guerra podem **saquear** melhorias inimigas (ouro + material),
+  e Trabalhadores atacados são **capturados**.
+- Prédios de fim de jogo usam os raros: Torre Arcana (cristal), Forja Sombria (obsidiana),
+  Portal do Véu (essência).
+
 ## Cenas visuais
 
 Batalhas, duelos e espionagem aparecem como cenas em pixel art (botão **Cenas** liga/desliga):

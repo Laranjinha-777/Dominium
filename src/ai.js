@@ -1,17 +1,24 @@
 // IA das outras civilizações: expansão, produção, guerra, diplomacia e espionagem.
 // Ela usa exatamente as mesmas regras do jogador.
-import { UNITS, BUILDINGS, RACES, TERRAINS } from './data.js';
+import { UNITS, BUILDINGS, RACES, TERRAINS, MATERIALS, IMPROVEMENTS, chaosTotal } from './data.js';
 import {
   citiesOf, unitsOf, unitsAt, cityAt, tileAt, dist, tilesInRadius, isMilitary, enemiesOf, factionOf,
   availableUnits, availableBuildings, findPath, stepAlong, attack, attackTargetCiv, canFound, foundCity,
   unitStrength, defenseStrength, cityStrength, declareWar, makeTruce, makePact, aiAcceptsTruce, aiAcceptsPact,
   canProposePact, secretOp, agentTargets, tileYield, killUnit, capitalOf, N8, buyCost, buyItem,
+  hasMat, missingMat, matCap, matPrice, tradeMat, improvementOptions, startImprovement, canPillage, pillage,
 } from './game.js';
 
 export function runAI(s, civ) {
   if (!civ.alive) return;
   aiDiplomacy(s, civ);
-  for (const city of citiesOf(s, civ.id)) if (!city.queue) city.queue = chooseProduction(s, civ, city);
+  aiTrade(s, civ);
+  for (const city of citiesOf(s, civ.id)) {
+    // parada há muito tempo esperando material raro? troca de ideia
+    city.blockedTurns = city.blocked ? (city.blockedTurns || 0) + 1 : 0;
+    if (city.blockedTurns > 5) { city.queue = null; city.blocked = false; city.blockedTurns = 0; }
+    if (!city.queue) city.queue = chooseProduction(s, civ, city);
+  }
   // gasta o ouro excedente comprando produção (prioriza guerra e cidades pequenas)
   const reserve = 60 + civ.era * 20;
   const cs = citiesOf(s, civ.id).filter(c => c.queue).sort((a, b) => (enemiesOf(s, civ).length ? b.pop - a.pop : a.pop - b.pop));
@@ -23,6 +30,7 @@ export function runAI(s, civ) {
   for (const u of unitsOf(s, civ.id)) {
     if (u.dead) continue;
     if (u.type === 'colono') aiSettler(s, civ, u);
+    else if (u.type === 'trabalhador') aiWorker(s, civ, u);
     else if (u.type === 'agente') aiAgent(s, civ, u);
     else aiMilitary(s, civ, u, garrisoned);
   }
@@ -39,17 +47,22 @@ function chooseProduction(s, civ, city) {
   const settlers = units.filter(u => u.type === 'colono').length;
   const targetCities = 3 + civ.era * 2;
 
+  const workers = units.filter(u => u.type === 'trabalhador').length;
+  const wantWorkers = Math.min(cities.length + (civ.era >= 2 ? 1 : 0), improvableCount(s, civ));
+
   if (mil < Math.min(2, desired)) return { kind: 'unit', id: bestMilitary(s, civ, avail) };
+  if (workers < wantWorkers && mil >= 1 && s.rng.chance(0.6)) return { kind: 'unit', id: 'trabalhador' };
   if (!wars && settlers === 0 && cities.length < targetCities && city.pop >= 2 && s.rng.chance(0.6)) return { kind: 'unit', id: 'colono' };
   if (mil < desired && (wars || s.rng.chance(0.5))) return { kind: 'unit', id: bestMilitary(s, civ, avail) };
   if (avail.includes('agente') && !units.some(u => u.type === 'agente') && s.rng.chance(0.12)) return { kind: 'unit', id: 'agente' };
 
-  const blds = availableBuildings(s, civ, city);
+  const blds = availableBuildings(s, civ, city).filter(b => matReachable(civ, { kind: 'building', id: b }));
   if (blds.length) {
     const lean = RACES[civ.race].tendencia;
     const id = s.rng.weighted(blds, b => {
       const B = BUILDINGS[b];
-      let w = 1;
+      let w = hasMat(civ, { kind: 'building', id: b }) ? 1 : 0.3;
+      if (B.armazem && Object.keys(MATERIALS).some(k => civ.mat[k] >= matCap(s, civ, k) * 0.85)) w += 4;
       if (B.food && city.pop < 6) w += 3;
       if (B.prod) w += 2;
       if (B.gold && civ.income < 3) w += 3;
@@ -64,9 +77,81 @@ function chooseProduction(s, civ, city) {
   return null; // sem fila: a produção vira ouro
 }
 function bestMilitary(s, civ, avail) {
-  const mil = avail.filter(id => UNITS[id].tipo === 'militar');
+  const mil = avail.filter(id => UNITS[id].tipo === 'militar' && matReachable(civ, { kind: 'unit', id }));
   if (mil.includes('elite') && s.rng.chance(0.35)) return 'elite';
   return mil.filter(id => id !== 'elite').sort((a, b) => UNITS[b].str - UNITS[a].str)[0] || 'guerreiro';
+}
+// tem o material, ou ao menos dá para produzir/comprar (raro só se já tiver)
+function matReachable(civ, item) {
+  const miss = missingMat(civ, item);
+  return Object.keys(miss).every(k => !MATERIALS[k].raro && (k !== 'ferro' || civ.res.has('ferro') || civ.gold > 80));
+}
+
+// ------------------------------------------------------------ materiais
+function aiTrade(s, civ) {
+  // vende o que está quase transbordando
+  for (const k in MATERIALS) {
+    const cap = matCap(s, civ, k);
+    if (civ.mat[k] > cap * 0.9) tradeMat(s, civ, k, -Math.floor(civ.mat[k] - cap * 0.7));
+  }
+  // compra o que falta para as filas andarem (somando todas as cidades, prioridade às quase prontas)
+  const need = {};
+  const qs = citiesOf(s, civ.id).filter(c => c.queue).sort((a, b) => b.prodStore - a.prodStore);
+  for (const c of qs) {
+    const m = c.queue.kind === 'building' ? BUILDINGS[c.queue.id].mat : UNITS[c.queue.id].mat;
+    for (const [k, v] of Object.entries(m || {})) need[k] = (need[k] || 0) + v;
+  }
+  for (const [k, v] of Object.entries(need)) {
+    if (MATERIALS[k].raro) continue;
+    const falta = Math.min(Math.ceil(v - (civ.mat[k] || 0)), Math.floor(matCap(s, civ, k) - (civ.mat[k] || 0)));
+    if (falta <= 0) continue;
+    const pode = Math.floor((civ.gold - 40) / matPrice(s, civ, k, true));
+    const q = Math.min(falta, pode);
+    if (q > 0) tradeMat(s, civ, k, q);
+  }
+}
+function improvableCount(s, civ) {
+  let n = 0;
+  for (const t of s.tiles) if (t.owner === civ.id && t.city === -1 && !t.imp && Object.values(IMPROVEMENTS).some(I => I.ok(t))) n++;
+  return n;
+}
+// escolhe a melhor melhoria por perto: primeiro recursos estratégicos, depois o material mais em falta
+function aiWorker(s, civ, u) {
+  if (u.work) return;
+  const here = improvementOptions(s, u);
+  const score = (t, id) => {
+    let sc = { mina: 6, fenda: civ.race === 'demonios' || chaosTotal(civ.axes) > 15 ? 6 : 1, pasto: 4, pedreira: 3, serraria: 3, fazenda: 2.5 }[id] || 1;
+    const y = IMPROVEMENTS[id].y(t);
+    for (const k of Object.keys(y.mat || {})) sc += 3 * (1 - (civ.mat[k] || 0) / matCap(s, civ, k));
+    if (citiesOf(s, civ.id).some(c => dist(c.x, c.y, t.x, t.y) <= Math.min(2, c.radius))) sc += 2; // perto = trabalhado antes
+    return sc;
+  };
+  if (here.length && (!u.target || (u.target[0] === u.x && u.target[1] === u.y))) {
+    const t = tileAt(s, u.x, u.y);
+    const best = here.sort((a, b) => score(t, b) - score(t, a))[0];
+    if (!t.imp || score(t, best) > 6) { startImprovement(s, u, best); u.target = null; return; }
+  }
+  if (!u.target || !u.path) {
+    const taken = new Set(unitsOf(s, civ.id).filter(v => v !== u && v.type === 'trabalhador').map(v => v.target ? `${v.target[0]},${v.target[1]}` : `${v.x},${v.y}`));
+    let best = null, bs = -Infinity;
+    for (const t of tilesInRadius(s, u.x, u.y, 9)) {
+      if (t.owner !== civ.id || t.city !== -1 || t.imp || taken.has(`${t.x},${t.y}`)) continue;
+      const opts = Object.keys(IMPROVEMENTS).filter(id => IMPROVEMENTS[id].ok(t));
+      if (!opts.length) continue;
+      const sc = Math.max(...opts.map(id => score(t, id))) - dist(u.x, u.y, t.x, t.y) * 0.4;
+      if (sc > bs) { bs = sc; best = t; }
+    }
+    if (!best) { u.fortified = true; return; }
+    u.target = [best.x, best.y];
+    u.path = findPath(s, u, best.x, best.y);
+    if (!u.path) { u.target = null; return; }
+  }
+  stepAlong(s, u);
+  if (!u.path && u.target && (u.x !== u.target[0] || u.y !== u.target[1])) u.target = null;
+  if (u.mov > 0 && u.target && u.x === u.target[0] && u.y === u.target[1]) {
+    const opts = improvementOptions(s, u);
+    if (opts.length) { const t = tileAt(s, u.x, u.y); startImprovement(s, u, opts.sort((a, b) => score(t, b) - score(t, a))[0]); u.target = null; }
+  }
 }
 
 // ------------------------------------------------------------ colonos
@@ -126,6 +211,7 @@ function aiMilitary(s, civ, u, garrisoned) {
 
   if (enemies.length) {
     if (tryAttackAdjacent(s, civ, u, 0.75)) return;
+    if (canPillage(s, u) && s.rng.chance(0.7)) { pillage(s, u); return; }
     const eIds = new Set(enemies.map(e => e.id));
     const targets = [
       ...s.units.filter(v => !v.dead && eIds.has(v.civ)).map(v => ({ x: v.x, y: v.y })),

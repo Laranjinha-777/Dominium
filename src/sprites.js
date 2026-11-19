@@ -125,6 +125,42 @@ export function resourceSprite(id) {
   });
 }
 
+// ------------------------------------------------------------ melhorias de terreno (sobrepostas ao tile)
+const IMP_DRAW = {
+  fazenda: px => { for (let y = 3; y < 15; y += 3) { px(1, y, '#8a6a30', 14, 1); px(1, y + 1, '#d8c060', 14, 1); } px(0, 2, '#6a4a20', 1, 14); px(15, 2, '#6a4a20', 1, 14); },
+  serraria: px => { px(2, 11, '#7a4a22', 9, 2); px(3, 9, '#a0703a', 7, 2); px(2, 9, '#d0a060', 1, 2); px(10, 9, '#d0a060', 1, 2); px(12, 8, '#5a3a1a', 2, 6); px(11, 7, '#c0c0c0', 4, 1); },
+  pedreira: px => { px(2, 9, '#9a9a9a', 5, 4); px(8, 10, '#b8b8b8', 4, 3); px(4, 7, '#c8c8c8', 4, 2); px(2, 9, '#d8d8d8', 5, 1); px(12, 6, '#5a3a1a', 1, 7); px(11, 6, '#8a8a8a', 3, 1); },
+  mina: px => { px(4, 6, '#5a3a1a', 8, 1); px(4, 6, '#5a3a1a', 1, 8); px(11, 6, '#5a3a1a', 1, 8); px(5, 7, '#141010', 6, 7); px(6, 12, '#7a7a7a', 4, 1); px(13, 12, '#7a5030', 2, 2); },
+  pasto: px => { for (let x = 1; x < 15; x += 4) px(x, 9, '#8a6030', 1, 5); px(1, 10, '#b08040', 14, 1); px(1, 12, '#b08040', 14, 1); },
+  fenda: px => { px(6, 6, '#3a1a4a', 4, 8); px(7, 4, '#3a1a4a', 2, 2); px(7, 7, '#e050ff', 2, 5); px(7, 9, '#ffffff', 1, 1); px(4, 13, '#5a3a6a', 8, 1); },
+};
+export function improvementSprite(id) {
+  return getAny([`imp_${id}`, `p_imp_${id}`], () => canvas16(px => IMP_DRAW[id](px)));
+}
+
+// ------------------------------------------------------------ materiais (ícone 7x7, também para o HTML)
+const MAT_DRAW = {
+  madeira: px => { px(0, 2, '#7a4a22', 7, 3); px(0, 2, '#d0a060', 1, 3); px(6, 2, '#d0a060', 1, 3); px(1, 3, '#5a3a1a', 5, 1); },
+  pedra: px => { px(1, 2, '#9a9a9a', 5, 4); px(2, 1, '#c8c8c8', 3, 1); px(1, 2, '#d8d8d8', 2, 1); px(5, 4, '#6a6a6a', 1, 2); },
+  ferro: px => { px(0, 3, '#5a6a80', 7, 3); px(1, 2, '#8ea0c0', 5, 1); px(1, 3, '#c0d0e8', 2, 1); },
+  cristal: px => { px(3, 0, '#7fe0ff', 1, 7); px(2, 1, '#7fe0ff', 3, 5); px(1, 3, '#4ab0e0', 5, 2); px(3, 1, '#e0faff', 1, 2); },
+  obsidiana: px => { px(1, 1, '#2a1a3a', 5, 5); px(2, 0, '#5a4070', 3, 1); px(2, 2, '#8a60b0', 1, 2); },
+  essencia: px => { px(2, 1, '#e050ff', 3, 5); px(1, 2, '#a020d0', 1, 3); px(5, 2, '#a020d0', 1, 3); px(3, 2, '#ffffff', 1, 1); px(3, 0, '#ff9aff', 1, 1); },
+};
+export function materialSprite(id) {
+  return get(`mat_${id}`, () => {
+    const c = document.createElement('canvas'); c.width = 7; c.height = 7;
+    const g = c.getContext('2d');
+    MAT_DRAW[id]((x, y, col, w = 1, h = 1) => { g.fillStyle = col; g.fillRect(x, y, w, h); });
+    return c;
+  });
+}
+const matUrls = new Map();
+export function materialIconURL(id) {
+  if (!matUrls.has(id)) matUrls.set(id, materialSprite(id).toDataURL());
+  return matUrls.get(id);
+}
+
 // ------------------------------------------------------------ cidades (por era)
 const CITY_DRAW = [
   (px, c) => { // tribal: tendas e fogueira
@@ -186,6 +222,7 @@ function drawUnit(px, type, color, race) {
     case 'veterano': px(6, 2 + by, '#a0a0a0', 4, 2); px(11, 3 + by, '#d0d0d0', 1, 7); px(3, 6 + by, '#a0a0a0', 3, 5); break;
     case 'legiao': px(12, 0, '#5a3a1a', 1, 14); px(13, 0, color, 3, 3); px(6, 2 + by, '#c0a040', 4, 1); px(3, 7, '#a0a0a0', 3, 5); break;
     case 'elite': px(5, 1 + by, '#ffd700', 6, 1); px(6, 0 + by, '#ffd700', 1, 1); px(9, 0 + by, '#ffd700', 1, 1); px(11, 2 + by, '#ffe9a0', 1, 9); px(3, 6 + by, '#ffd700', 3, 6); break;
+    case 'trabalhador': px(6, 2 + by, '#c8a050', 4, 1); px(5, 3 + by, '#c8a050', 6, 1); px(11, 5, '#7a5030', 1, 8); px(10, 4, '#a0a0a0', 4, 1); px(13, 5, '#a0a0a0', 1, 1); px(9, 4, '#a0a0a0', 1, 1); break;
     case 'colono': px(2, 7, '#b08040', 4, 4); px(3, 6, '#8a6030', 2, 1); px(12, 2, '#5a3a1a', 1, 12); px(13, 2, '#f0f0f0', 3, 2); break;
     case 'agente': px(5, 2 + by, '#1a1a2a', 6, 3); px(5, 7 + by, '#1a1a2a', 6, 6); px(7, 4 + by, '#e0e0e0', 1, 1); px(9, 4 + by, '#e0e0e0', 1, 1); px(11, 9 + by, '#c0c0c0', 2, 1); break;
   }

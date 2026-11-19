@@ -1,6 +1,6 @@
 // Renderização do mapa em Canvas (pixel art sem suavização).
 import { TILE, TERRAINS } from './data.js';
-import { terrainSprite, resourceSprite, citySprite, unitSprite } from './sprites.js';
+import { terrainSprite, resourceSprite, citySprite, unitSprite, improvementSprite } from './sprites.js';
 import { isMilitary, cityById } from './game.js';
 
 export class Renderer {
@@ -59,6 +59,7 @@ export class Renderer {
       const px = ox + x * ts, py = oy + y * ts;
       g.drawImage(terrainSprite(t.t, t.v), px, py, ts, ts);
       if (t.t === 'agua') this.coast(s, x, y, px, py, ts);
+      if (t.imp) g.drawImage(improvementSprite(t.imp), px, py, ts, ts);
       if (t.res) {
         const r = resourceSprite(t.res);
         const sc = this.cam.zoom;
@@ -168,6 +169,16 @@ export class Renderer {
         g.fillStyle = '#fff'; g.fillText(String(list.length), ux + 2, uy + fs - 2);
       }
       if (u.civ === s.playerId && list.some(v => v.mov > 0 && !v.fortified)) { g.fillStyle = '#7dff7a'; g.fillRect(ux + w - 5, uy + 1, 4, 4); }
+      // obra em andamento: fantasma da melhoria + barra de progresso
+      const worker = list.find(v => v.work);
+      if (worker && !ap) {
+        const wk = worker.work;
+        const bw = ts - 8, done = (wk.total - wk.left) / wk.total;
+        g.fillStyle = '#1a1208'; g.fillRect(px + 4, py + ts - 7, bw, 5);
+        g.fillStyle = '#e6b422'; g.fillRect(px + 4, py + ts - 7, Math.max(2, bw * done), 5);
+        g.font = `${Math.max(10, fs - 3)}px "Silkscreen", monospace`;
+        g.fillStyle = '#ffe9b0'; g.fillText(`${wk.left}t`, px + 3, py + ts - 9);
+      }
       if (sel && list.includes(sel)) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.strokeRect(px + 1, py + 1, ts - 2, ts - 2); }
     }
 

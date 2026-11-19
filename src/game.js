@@ -5,6 +5,7 @@
 import {
   TERRAINS, RESOURCES, RACES, ERAS, UNITS, TIERS, BUILDINGS, FACTIONS, AXES,
   CHAOS_KEYS, chaosTotal, EVENTS, EVENT_BY_ID, CIV_COLORS, MAP_SIZES, raceRelation,
+  MATERIALS, IMPROVEMENTS, NEEDS_IMPROVEMENT,
 } from './data.js';
 import { RNG, hashString } from './rng.js';
 import { generateWorld } from './world.js';
@@ -90,7 +91,8 @@ function makeCiv(s, id, race, nome, color, isPlayer, allAI) {
     rel: {}, diplo: {}, since: {}, warTurns: {}, met: new Set(), lastProposal: {},
     metrics: { populacao: 0, economia: 30, seguranca: 50, felicidade: 60, educacao: 0, poder: 0, poderRel: 1 },
     mods: [], commander: { nome: genLeader(s.rng, race), alive: true, respawn: 0 },
-    chronicle: [], res: new Set(), recentEvents: [], cityNameIdx, everFounded: false,
+    chronicle: [], res: new Set(), resOwned: new Set(), recentEvents: [], cityNameIdx, everFounded: false,
+    mat: { madeira: 20, pedra: 10, ferro: 0, cristal: 0, obsidiana: 0, essencia: 0 }, matIncome: {},
     stats: { fundadas: 0, conquistadas: 0, arrasadas: 0, anexadas: 0, vitorias: 0, derrotas: 0, perdidas: 0, exterminados: 0 },
   };
 }
@@ -132,6 +134,7 @@ export function unitStrength(s, u) {
   if (civ.res.has('ferro')) st *= 1.15;
   if (u.type === 'elite' && civ.res.has('obsidiana')) st *= 1.2;
   if (u.vet) st *= 1.1;
+  if (u.forte) st *= 1.25;
   if (!civ.commander.alive) st *= 0.8;
   st *= 1 + modSum(civ, 'military');
   return st * (0.45 + 0.55 * u.hp / 100);
@@ -316,15 +319,120 @@ export function foundCity(s, civId, x, y) {
 export function claimTerritory(s, city) {
   for (const t of tilesInRadius(s, city.x, city.y, city.radius)) if (t.owner === -1) t.owner = city.civ;
 }
+// res = recursos ATIVOS (estratégicos só contam com a melhoria certa); resOwned = todos no território
 export function updateCivResources(s, civ) {
-  civ.res = new Set();
-  for (const t of s.tiles) if (t.owner === civ.id && t.res) civ.res.add(t.res);
+  civ.res = new Set(); civ.resOwned = new Set();
+  for (const t of s.tiles) {
+    if (t.owner !== civ.id || !t.res) continue;
+    civ.resOwned.add(t.res);
+    const need = NEEDS_IMPROVEMENT[t.res];
+    if (!need || t.imp === need) civ.res.add(t.res);
+  }
 }
+// rendimento de um tile trabalhado: comida, produção, ouro e materiais
 export function tileYield(t) {
   const T = TERRAINS[t.t];
   let f = T.food, p = T.prod, g = T.gold;
+  const mat = {};
   if (t.res) { const R = RESOURCES[t.res]; f += R.food || 0; p += R.prod || 0; g += R.gold || 0; }
-  return { f, p, g };
+  if (t.t === 'floresta') mat.madeira = 1;
+  if (t.t === 'colina' || t.t === 'montanha') mat.pedra = 1;
+  if (t.imp) {
+    const y = IMPROVEMENTS[t.imp].y(t);
+    f += y.f || 0; p += y.p || 0; g += y.g || 0;
+    for (const [k, v] of Object.entries(y.mat || {})) mat[k] = (mat[k] || 0) + v;
+  }
+  return { f, p, g, mat };
+}
+const MAT_VAL = { madeira: 1, pedra: 1, ferro: 1.6, cristal: 2.5, obsidiana: 2.5, essencia: 2.5 };
+export const matValue = m => Object.entries(m || {}).reduce((a, [k, v]) => a + v * MAT_VAL[k], 0);
+
+// ---------------------------------------------------------- materiais
+export function matCap(s, civ, k) {
+  const cs = citiesOf(s, civ.id);
+  const arm = cs.filter(c => c.buildings.includes('armazem')).length;
+  const base = MATERIALS[k].cap;
+  return Math.round(base + Math.max(0, cs.length - 1) * base * 0.4 + arm * (MATERIALS[k].raro ? 10 : 40));
+}
+export function addMat(s, civ, k, v) {
+  civ.mat[k] = clamp((civ.mat[k] || 0) + v, 0, matCap(s, civ, k));
+}
+export function itemMat(item) {
+  if (!item) return {};
+  return (item.kind === 'building' ? BUILDINGS[item.id].mat : UNITS[item.id].mat) || {};
+}
+export function missingMat(civ, item) {
+  const out = {};
+  for (const [k, v] of Object.entries(itemMat(item))) if ((civ.mat[k] || 0) < v) out[k] = v - Math.floor(civ.mat[k] || 0);
+  return out;
+}
+export const hasMat = (civ, item) => Object.keys(missingMat(civ, item)).length === 0;
+export function matPrice(s, civ, k, buy) {
+  const base = MATERIALS[k].preco;
+  const merc = citiesOf(s, civ.id).some(c => c.buildings.includes('mercado'));
+  return buy ? Math.ceil(base * (merc ? 1.3 : 1.7)) : Math.max(1, Math.floor(base * (merc ? 0.75 : 0.5)));
+}
+// qty > 0 compra, qty < 0 vende. Devolve null se deu certo, senão o motivo.
+export function tradeMat(s, civ, k, qty) {
+  if (qty > 0) {
+    if (MATERIALS[k].raro) return `${MATERIALS[k].nome} não se compra: só extraindo.`;
+    const cost = matPrice(s, civ, k, true) * qty;
+    if (civ.gold < cost) return 'Ouro insuficiente.';
+    if ((civ.mat[k] || 0) + qty > matCap(s, civ, k)) return 'Sem espaço no armazém.';
+    civ.gold -= cost; civ.mat[k] = (civ.mat[k] || 0) + qty;
+  } else {
+    const q = -qty;
+    if ((civ.mat[k] || 0) < q) return 'Não há o suficiente para vender.';
+    civ.mat[k] -= q; civ.gold += matPrice(s, civ, k, false) * q;
+    gainAxes(civ, 'comercio', 0.05 * q / 10);
+  }
+  return null;
+}
+
+// ---------------------------------------------------------- trabalhadores
+export function improvementOptions(s, u) {
+  const t = tileAt(s, u.x, u.y);
+  if (t.owner !== u.civ || t.city !== -1) return [];
+  return Object.keys(IMPROVEMENTS).filter(id => IMPROVEMENTS[id].ok(t) && t.imp !== id);
+}
+export function startImprovement(s, u, id) {
+  u.work = { imp: id, left: IMPROVEMENTS[id].turnos, total: IMPROVEMENTS[id].turnos, x: u.x, y: u.y };
+  u.mov = 0; u.path = null;
+}
+// chamado a cada fim de turno
+export function progressWork(s) {
+  for (const u of s.units) {
+    if (u.dead || !u.work) continue;
+    const t = tileAt(s, u.x, u.y);
+    if (u.x !== u.work.x || u.y !== u.work.y || t.owner !== u.civ) { u.work = null; continue; }
+    if (--u.work.left > 0) continue;
+    const imp = IMPROVEMENTS[u.work.imp];
+    t.imp = u.work.imp;
+    u.work = null;
+    const civ = s.civs[u.civ];
+    updateCivResources(s, civ);
+    feed(s, civ.id, `${imp.nome} concluída.`, 'bom');
+    if (s.fx && civ.id === s.playerId) s.fx.push({ x: t.x, y: t.y, text: imp.nome, color: '#9ad06a' });
+  }
+}
+export function canPillage(s, u) {
+  const t = tileAt(s, u.x, u.y);
+  return isMilitary(u) && u.mov > 0 && !!t.imp && t.owner >= 0 && t.owner !== u.civ && s.civs[u.civ].diplo[t.owner] === 'guerra';
+}
+export function pillage(s, u) {
+  const t = tileAt(s, u.x, u.y);
+  const civ = s.civs[u.civ], vic = s.civs[t.owner];
+  const nome = IMPROVEMENTS[t.imp].nome;
+  const loot = IMPROVEMENTS[t.imp].y(t).mat || {};
+  t.imp = null;
+  updateCivResources(s, vic);
+  civ.gold += 12;
+  addMat(s, civ, 'madeira', 4); addMat(s, civ, 'pedra', 4);
+  for (const [k, v] of Object.entries(loot)) addMat(s, civ, k, v * 4);
+  u.mov = 0; u.moved = true; u.hp = Math.min(100, u.hp + 10);
+  gainAxes(civ, 'feral', 0.4); gainAxes(civ, 'guerra', 0.3);
+  feed(s, [civ.id, vic.id], `${unitName(s, u)} (${civ.nome}) saqueou uma ${nome} de ${vic.nome}.`, civ.isPlayer ? 'bom' : 'ruim');
+  if (s.fx) s.fx.push({ x: t.x, y: t.y, text: 'saque!', color: '#ffb04a' });
 }
 export function cityYields(s, city) {
   const civ = s.civs[city.civ];
@@ -335,12 +443,16 @@ export function cityYields(s, city) {
     if (enemyIdx.has(t.y * s.w + t.x)) continue;
     cand.push({ t, y: tileYield(t) });
   }
-  const val = y => y.f * 2 + y.p * 1.5 + y.g;
+  const val = y => y.f * 2 + y.p * 1.5 + y.g + matValue(y.mat) * 1.3;
   cand.sort((a, b) => val(b.y) - val(a.y));
   const worked = cand.slice(0, city.pop);
   const cy = tileYield(tileAt(s, city.x, city.y));
   let food = 2 + Math.max(1, cy.f), prod = 1 + Math.max(1, cy.p), gold = 1 + cy.g;
-  for (const w of worked) { food += w.y.f; prod += w.y.p; gold += w.y.g; }
+  const mat = { madeira: 1, pedra: 1 }; // a vila sempre junta um pouco de lenha e pedra
+  for (const w of worked) {
+    food += w.y.f; prod += w.y.p; gold += w.y.g;
+    for (const [k, v] of Object.entries(w.y.mat)) mat[k] = (mat[k] || 0) + v;
+  }
   let edu = 0, happy = 0, sec = 0;
   for (const b of city.buildings) {
     const B = BUILDINGS[b];
@@ -353,7 +465,7 @@ export function cityYields(s, city) {
   prod *= R.producao * (F?.bonus.prod || 1);
   gold *= R.ouro * (F?.bonus.gold || 1);
   if (civ.metrics.felicidade < 30) { prod *= 0.75; gold *= 0.75; }
-  return { food, prod, gold, edu, happy, sec, worked: worked.map(w => w.t), upkeep: city.pop * 2 };
+  return { food, prod, gold, edu, happy, sec, mat, worked: worked.map(w => w.t), upkeep: city.pop * 2 };
 }
 export const growthNeed = city => 10 + city.pop * 5;
 
@@ -371,7 +483,7 @@ export function availableUnits(s, civ) {
   out.push(...tiers);
   if (civ.era >= 2 && civ.res.has('cavalos')) out.push('cavaleiro');
   if (civ.faction) out.push('elite');
-  out.push('colono');
+  out.push('colono', 'trabalhador');
   if (civ.era >= 1) out.push('agente');
   return out;
 }
@@ -395,6 +507,7 @@ export function buyItem(s, civ, city) {
   const cost = buyCost(s, civ, city);
   if (civ.gold < cost) return false;
   if (city.queue.kind === 'unit' && city.queue.id === 'colono' && city.pop < 2) return false;
+  if (!hasMat(civ, city.queue)) return false;
   civ.gold -= cost;
   city.prodStore = Math.max(city.prodStore, itemCost(s, civ, city.queue));
   return completeItem(s, civ, city);
@@ -403,9 +516,17 @@ export function buyItem(s, civ, city) {
 function completeItem(s, civ, city) {
   const item = city.queue;
   const cost = itemCost(s, civ, item);
+  if (item.kind === 'unit' && item.id === 'colono' && city.pop < 2) return false; // espera crescer
+  if (!hasMat(civ, item)) {
+    if (!city.blocked) feed(s, civ.id, `${city.nome} parou: faltam materiais.`, 'ruim');
+    city.blocked = true;
+    return false;
+  }
+  city.blocked = false;
+  for (const [k, v] of Object.entries(itemMat(item))) civ.mat[k] -= v;
   if (item.kind === 'unit') {
-    if (item.id === 'colono' && city.pop < 2) return false; // espera crescer
     const u = createUnit(s, civ.id, item.id, city.x, city.y, { vet: city.buildings.includes('quartel') });
+    if (city.buildings.includes('forja_sombria') && UNITS[item.id].tipo === 'militar') u.forte = true;
     if (UNITS[item.id].pop) city.pop -= UNITS[item.id].pop;
     feed(s, civ.id, `${city.nome} treinou ${unitName(s, u)}.`);
   } else {
@@ -507,7 +628,7 @@ function adoptFaction(s, civ, id, revolucao) {
 }
 
 // ---------------------------------------------------------- eventos
-function eventCtx(s, civ) { return { res: civ.res, atWar: enemiesOf(s, civ).length > 0, cities: citiesOf(s, civ.id).length }; }
+function eventCtx(s, civ) { return { res: civ.resOwned, atWar: enemiesOf(s, civ).length > 0, cities: citiesOf(s, civ.id).length }; }
 export function eventOptions(s, civ, ev, ctx) {
   const c = eventCtx(s, civ);
   return ev.opcoes.map((o, i) => ({ ...o, i })).filter(o => !o.cond || o.cond(civ, c, ctx));
@@ -555,6 +676,7 @@ export function applyEffects(s, civ, ef, ctx = {}) {
   if (ef.happy) civ.mods.push({ happy: ef.happy[0], turns: ef.happy[1], src: 'Evento' });
   if (ef.security) civ.mods.push({ security: ef.security[0], turns: ef.security[1], src: 'Evento' });
   if (ef.progresso) civ.progress += ef.progresso;
+  if (ef.mat) for (const [k, v] of Object.entries(ef.mat)) addMat(s, civ, k, v);
   const city = ctx.cityId != null ? cityById(s, ctx.cityId) : capitalOf(s, civ);
   if (ef.pop && city && city.civ === civ.id) city.pop = Math.max(1, city.pop + ef.pop);
   if (ef.unit) { const cap = capitalOf(s, civ); if (cap) createUnit(s, civ.id, ef.unit, cap.x, cap.y); }
@@ -634,7 +756,11 @@ export function attack(s, u, tx, ty) {
   if (here.length && !mil.length) {
     battle.d = { kind: 'civis', name: unitName(s, here[0]), type: here[0].type, civ: tId, hp0: 100, hp1: 0, str: 0.5 };
     battle.morreuD = true;
-    for (const d of here) killUnit(s, d);
+    // trabalhadores são capturados; colonos e agentes, mortos
+    for (const d of here) {
+      if (d.type === 'trabalhador') { d.civ = civ.id; d.work = null; d.mov = 0; d.path = null; }
+      else killUnit(s, d);
+    }
     fx(tx, ty, 'capturados!', '#ffd04a');
     feed(s, [civ.id, tId], `${unitName(s, u)} de ${civ.nome} eliminou civis de ${tciv.nome}.`, civ.isPlayer ? 'bom' : 'ruim');
     if (!city) { u.x = tx; u.y = ty; res.venceu = true; return res; }
@@ -914,8 +1040,14 @@ export function processCivTurn(s, civ) {
   const R = RACES[civ.race], F = factionOf(civ);
   const cities = citiesOf(s, civ.id);
   let gold = 0;
+  // coleta de materiais primeiro (o que chega neste turno já pode ser usado)
+  const ys = new Map(cities.map(c => [c, cityYields(s, c)]));
+  const before = { ...civ.mat };
+  for (const y of ys.values()) for (const [k, v] of Object.entries(y.mat)) addMat(s, civ, k, v);
+  civ.matIncome = {};
+  for (const k in MATERIALS) civ.matIncome[k] = (civ.mat[k] || 0) - (before[k] || 0);
   for (const city of cities) {
-    const y = cityYields(s, city);
+    const y = ys.get(city);
     let surplus = y.food - y.upkeep;
     if (surplus > 0) surplus *= R.crescimento * (F?.bonus.growth || 1) * (civ.metrics.felicidade < 25 ? 0.3 : 1);
     city.food += surplus;
@@ -928,14 +1060,16 @@ export function processCivTurn(s, civ) {
       else city.food = 0;
     }
     if (city.queue) {
-      city.prodStore += y.prod;
-      if (city.prodStore >= itemCost(s, civ, city.queue)) completeItem(s, civ, city);
+      const cost = itemCost(s, civ, city.queue);
+      if (city.prodStore >= cost) gold += y.prod * 0.5; // parada esperando material: produção vira ouro
+      else city.prodStore = Math.min(cost, city.prodStore + y.prod);
+      if (city.prodStore >= cost) completeItem(s, civ, city);
     } else gold += y.prod * 0.5;
     gold += y.gold;
     for (const b of city.buildings) for (const [k, v] of Object.entries(BUILDINGS[b].axes || {})) gainAxes(civ, k, v);
   }
   // manutenção do exército
-  const mil = unitsOf(s, civ.id).filter(u => u.type !== 'colono');
+  const mil = unitsOf(s, civ.id).filter(u => u.type !== 'colono' && u.type !== 'trabalhador');
   const free = cities.length + 2;
   const upkeep = Math.max(0, mil.length - free) * (1 + civ.era * 0.5)
     + cities.reduce((a, c) => a + c.buildings.length, 0) * 0.25;
@@ -950,7 +1084,7 @@ export function processCivTurn(s, civ) {
   // deriva ideológica
   const wars = enemiesOf(s, civ);
   if (wars.length) gainAxes(civ, 'guerra', 0.1 * wars.length);
-  if (civ.res.has('veu')) for (const k of CHAOS_KEYS) gainAxes(civ, k, 0.15);
+  if (civ.resOwned.has('veu')) for (const k of CHAOS_KEYS) gainAxes(civ, k, 0.15);
   if (F?.reforco) for (const [k, v] of Object.entries(F.reforco)) gainAxes(civ, k, v);
   for (const k in civ.axes) civ.axes[k] *= 0.996;
 
