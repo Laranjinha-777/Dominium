@@ -1,9 +1,18 @@
-// Renderizador do RTS: terreno, recursos, prédios, unidades (interpoladas),
-// flechas, névoa, seleção, fantasma de construção e minimapa.
-import { TILE, TERRAINS } from '../core/data.js';
-import { UNITS, BUILDINGS, NODES, RES_INFO } from '../rts/defs.js';
+// Renderizador do RTS em câmera ISOMÉTRICA: terreno (sua arte 32x32), recursos,
+// prédios, unidades (interpoladas), flechas, névoa, seleção, fantasma e minimapa.
+//
+// Geometria (medida das suas sprites): tile 32x32, face de cima em losango de 32x16
+// (y 8..24 da imagem). O ponto (wx, wy) do mundo vai para a tela em
+//   sx = (wx - wy) * 16 * zoom,   sy = (wx + wy) * 8 * zoom
+// A simulação continua numa grade normal; só o desenho e o mouse são isométricos.
+import { TERRAINS } from '../core/data.js';
+import { BUILDINGS, NODES, RES_INFO } from '../rts/defs.js';
 import { nodeOf } from '../rts/sim.js';
-import { terrainSprite, resourceSprite, unitSprite, rtsBuildingSprite } from './sprites.js';
+import { hash2 } from '../core/rng.js';
+import { resourceSprite, unitSprite, rtsBuildingSprite, pickVariant, spriteGroup, isoBlock, darkened, tinted, isExternal } from './sprites.js';
+
+const OBJ_UP = 10;          // objetos (minérios, rochas, flores) sobem 10 px: a base fica no meio do losango
+const MM_W = 256, MM_H = 168; // minimapa (losango)
 
 export class RTSRenderer {
   constructor(canvas, minimap) {
@@ -11,158 +20,252 @@ export class RTSRenderer {
     this.mm = minimap; this.mg = minimap.getContext('2d');
     this.cam = { x: 0, y: 0, zoom: 2 };
     this.camTarget = null;
+    this.hits = [];
     this.resize();
   }
-  get ts() { return TILE * this.cam.zoom; }
+  get HW() { return 16 * this.cam.zoom; }
+  get HH() { return 8 * this.cam.zoom; }
   resize() { this.c.width = window.innerWidth; this.c.height = window.innerHeight; this.g.imageSmoothingEnabled = false; }
-  centerOn(x, y) { this.camTarget = null; this.cam.x = x * this.ts - this.c.width / 2; this.cam.y = y * this.ts - this.c.height / 2 + 60; }
-  panTo(x, y) { this.camTarget = { x: x * this.ts - this.c.width / 2, y: y * this.ts - this.c.height / 2 + 60 }; }
-  toWorld(sx, sy) { return [(sx + this.cam.x) / this.ts, (sy + this.cam.y) / this.ts]; }
+  /** mundo -> tela */
+  toScreen(wx, wy) { return [(wx - wy) * this.HW - this.cam.x, (wx + wy) * this.HH - this.cam.y]; }
+  /** tela -> mundo (no nível do chão) */
+  toWorld(sx, sy) {
+    const a = (sx + this.cam.x) / this.HW, b = (sy + this.cam.y) / this.HH;
+    return [(a + b) / 2, (b - a) / 2];
+  }
+  camFor(x, y) { return { x: (x - y) * this.HW - this.c.width / 2, y: (x + y) * this.HH - this.c.height / 2 + 60 }; }
+  centerOn(x, y) { this.camTarget = null; Object.assign(this.cam, this.camFor(x, y)); }
+  panTo(x, y) { this.camTarget = this.camFor(x, y); }
   setZoom(z, sx = this.c.width / 2, sy = this.c.height / 2) {
     z = Math.max(1, Math.min(4, z));
     if (z === this.cam.zoom) return;
     const [wx, wy] = this.toWorld(sx, sy);
     this.cam.zoom = z;
-    this.cam.x = wx * this.ts - sx; this.cam.y = wy * this.ts - sy;
+    this.cam.x = (wx - wy) * this.HW - sx; this.cam.y = (wx + wy) * this.HH - sy;
     this.camTarget = null;
   }
   clamp(s) {
     const t = this.camTarget;
     if (t) { this.cam.x += (t.x - this.cam.x) * 0.2; this.cam.y += (t.y - this.cam.y) * 0.2; if (Math.abs(t.x - this.cam.x) + Math.abs(t.y - this.cam.y) < 2) this.camTarget = null; }
-    this.cam.x = Math.max(-200, Math.min(s.w * this.ts - this.c.width + 200, this.cam.x));
-    this.cam.y = Math.max(-120, Math.min(s.h * this.ts - this.c.height + 260, this.cam.y));
+    // o centro da tela não sai do losango do mapa
+    const cx = this.c.width / 2, cy = this.c.height / 2;
+    const [wx, wy] = this.toWorld(cx, cy);
+    const nx = Math.max(0, Math.min(s.w, wx)), ny = Math.max(0, Math.min(s.h, wy));
+    if (nx !== wx || ny !== wy) { this.cam.x = (nx - ny) * this.HW - cx; this.cam.y = (nx + ny) * this.HH - cy; }
   }
 
-  // ui: { sel:Set de ids, box, ghost, reveal, alpha, hover }
+  // profundidade da água (1 = beira, 2 = normal, 3+ = funda), calculada uma vez por mapa
+  waterDepth(s) {
+    if (this.depthFor === s) return this.depth;
+    const d = new Uint8Array(s.w * s.h), q = [];
+    for (let i = 0; i < d.length; i++) if (s.tiles[i].t !== 'agua') { d[i] = 0; q.push(i); } else d[i] = 255;
+    for (let k = 0; k < q.length; k++) {
+      const i = q[k], x = i % s.w, y = (i / s.w) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= s.w || ny >= s.h) continue;
+        const j = ny * s.w + nx;
+        if (d[j] > d[i] + 1) { d[j] = d[i] + 1; q.push(j); }
+      }
+    }
+    this.depthFor = s; this.depth = d;
+    return d;
+  }
+  terrainImg(s, t, i) {
+    const x = t.x, y = t.y, P = (name, fb) => pickVariant(name, x, y) || fb;
+    switch (t.t) {
+      case 'planicie': return P('terrain_planicie', isoBlock(TERRAINS.planicie.cor));
+      case 'floresta': return P('terrain_floresta', isoBlock(TERRAINS.floresta.cor));
+      case 'deserto': return hash2(x, y, 31) < 0.18 && spriteGroup('terrain_deserto_rachado') ? pickVariant('terrain_deserto_rachado', x, y) : P('terrain_deserto', isoBlock(TERRAINS.deserto.cor));
+      case 'colina': { const gr = pickVariant('terrain_planicie', x, y); return gr ? tinted(gr, 'rgba(150,110,40,0.32)') : isoBlock(TERRAINS.colina.cor); }
+      case 'montanha': return P('terrain_pedra', isoBlock(TERRAINS.montanha.cor, 12));
+      case 'agua': {
+        const d = this.waterDepth(s)[i];
+        if (d >= 3 && hash2(x, y, 41) < 0.025 && spriteGroup('decor_rocha_agua')) return pickVariant('decor_rocha_agua', x, y);
+        const name = d <= 1 ? 'terrain_agua_rasa' : d === 2 ? 'terrain_agua' : 'terrain_agua_funda';
+        return pickVariant(name, x, y) || pickVariant('terrain_agua', x, y) || isoBlock(TERRAINS.agua.cor, 4);
+      }
+      default: return isoBlock(TERRAINS[t.t]?.cor || '#555');
+    }
+  }
+
+  // ui: { sel:Set de ids, box, ghost, reveal, alpha, markers }
   draw(s, ui) {
-    const g = this.g, ts = this.ts, z = this.cam.zoom;
+    const g = this.g, z = this.cam.zoom, HW = this.HW, HH = this.HH, W = this.c.width, H = this.c.height;
+    const T = 32 * z; // tamanho da imagem de um tile na tela
     g.imageSmoothingEnabled = false;
-    g.fillStyle = '#0b0b10'; g.fillRect(0, 0, this.c.width, this.c.height);
+    g.fillStyle = '#0b0b10'; g.fillRect(0, 0, W, H);
     this.clamp(s);
-    const ox = -this.cam.x, oy = -this.cam.y;
-    const x0 = Math.max(0, Math.floor(this.cam.x / ts)), y0 = Math.max(0, Math.floor(this.cam.y / ts));
-    const x1 = Math.min(s.w - 1, Math.ceil((this.cam.x + this.c.width) / ts)), y1 = Math.min(s.h - 1, Math.ceil((this.cam.y + this.c.height) / ts));
+    const camx = this.cam.x, camy = this.cam.y;
     const vis = s.vis, reveal = ui.reveal;
     const seen = i => reveal || vis[i] > 0, visible = i => reveal || vis[i] === 2;
+    const now = s.time;
+    const objs = []; // [profundidade, desenhar]
+    this.hits = [];
+    this.lastPid = s.playerId;
 
-    // terreno e recursos
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-      const i = y * s.w + x, t = s.tiles[i];
-      if (!seen(i)) continue;
-      const px = ox + x * ts, py = oy + y * ts;
-      g.drawImage(terrainSprite(t.t, t.v), px, py, ts, ts);
-      if (t.t !== 'floresta' && t.res && t.amt > 0 && NODES[t.res]) {
-        const r = resourceSprite(t.res === 'trigo' ? 'trigo' : t.res);
-        const w = ts * 0.75;
-        g.drawImage(r, px + (ts - w) / 2, py + (ts - w) / 2, w, w);
+    // ---------------- terreno (por diagonais: de trás para a frente)
+    const d0 = Math.floor(camy / HH) - 3, d1 = Math.ceil((camy + H) / HH) + 6;
+    const e0 = Math.floor(camx / HW) - 2, e1 = Math.ceil((camx + W) / HW) + 2;
+    const farmSoil = spriteGroup('bld_fazenda_solo');
+    const sparkle = spriteGroup('fx_brilho_agua');
+    for (let d = Math.max(0, d0); d <= Math.min(s.w + s.h - 2, d1); d++) {
+      for (let e = e0; e <= e1; e++) {
+        if ((d + e) & 1) continue;
+        const x = (d + e) >> 1, y = (d - e) >> 1;
+        if (x < 0 || y < 0 || x >= s.w || y >= s.h) continue;
+        const i = y * s.w + x, t = s.tiles[i];
+        if (!seen(i)) continue;
+        const lit = visible(i), L = img => lit ? img : darkened(img);
+        const cx = (x - y) * HW - camx, cy = (x + y + 1) * HH - camy; // centro da face de cima
+        const ix = cx - 16 * z, iy = cy - 16 * z;
+        // fazenda: a terra arada substitui o chão
+        const fb = t.bld !== -1 ? s.ents.get(t.bld) : null;
+        if (fb && fb.type === 'fazenda') {
+          let img;
+          if (farmSoil) {
+            const k = fb.built < 1 ? 0 : Math.max(1, Math.ceil(fb.farmAmt / NODES.fazenda.amt * (farmSoil.length - 1)));
+            img = farmSoil[Math.min(farmSoil.length - 1, k)];
+          } else img = isoBlock(fb.built < 1 ? '#7a5a32' : '#9a8a3a');
+          g.drawImage(L(img), ix, iy, T, T);
+          continue;
+        }
+        g.drawImage(L(this.terrainImg(s, t, i)), ix, iy, T, T);
+        // brilho animado na água
+        if (t.t === 'agua' && sparkle && lit && hash2(x, y, 53) < 0.12) {
+          const f = (Math.floor(performance.now() / 160) + Math.floor(hash2(x, y, 59) * 64)) % (sparkle.length * 3);
+          if (f < sparkle.length) g.drawImage(sparkle[f], ix, iy, T, T);
+        }
+        // objetos sobre o tile
+        const depth = x + y + 1;
+        if (t.t !== 'floresta' && t.res && t.amt > 0 && NODES[t.res]) {
+          const art = pickVariant('res_' + t.res, x, y);
+          if (art) {
+            objs.push([depth, () => g.drawImage(L(art), ix, iy - OBJ_UP * z, T, T)]);
+            this.hits.push({ kind: 'res', x, y, x0: ix + 6 * z, y0: iy - OBJ_UP * z + 4 * z, x1: ix + 26 * z, y1: cy + 6 * z, depth });
+          } else {
+            const r = resourceSprite(t.res), w = 14 * z;
+            objs.push([depth, () => g.drawImage(L(r), cx - w / 2, cy - w * 0.75, w, w)]);
+          }
+        } else if (t.t === 'montanha') {
+          const rock = pickVariant('decor_rocha_alta', x, y);
+          if (rock) objs.push([depth, () => g.drawImage(L(rock), ix, iy - OBJ_UP * z, T, T)]);
+        } else if (t.t === 'planicie' && t.bld === -1 && !t.res) {
+          const h = hash2(x, y, 71);
+          const name = h < 0.05 ? 'decor_flor' : h < 0.08 ? 'decor_arbusto' : null;
+          const art = name && pickVariant(name, x, y);
+          if (art) objs.push([depth, () => g.drawImage(L(art), ix, iy - OBJ_UP * z * 0.6, T, T)]);
+        }
       }
     }
-    // marcas de ordens, ruínas, corpos
-    const now = s.time;
+    // ruínas
     for (const f of s.fx) {
-      if (f.kind === 'ruina' && now - f.t < 20) { g.fillStyle = 'rgba(40,30,20,0.6)'; const w = f.size * ts; g.fillRect(ox + (f.x - f.size / 2) * ts, oy + (f.y - f.size / 2) * ts, w, w); }
+      if (f.kind === 'ruina' && now - f.t < 20) this.diamond(f.x - f.size / 2, f.y - f.size / 2, f.size, 'rgba(30,22,14,0.55)');
     }
-    // prédios
+
+    // ---------------- prédios
     const sel = ui.sel;
     for (const b of s.buildings) {
-      if (b.x + b.size < x0 || b.x > x1 + 1 || b.y + b.size < y0 || b.y > y1 + 1) continue;
       if (!seen(b.y * s.w + b.x)) continue;
+      const n = b.size, [bx, by] = this.toScreen(b.x + n, b.y + n); // ponta de baixo do losango
+      const [ccx] = this.toScreen(b.x + n / 2, b.y + n / 2);
+      if (ccx < -n * HW * 2 || ccx > W + n * HW * 2 || by < -20 || by - n * 4 * HW > H) continue;
       const p = s.players[b.owner];
-      const px = ox + b.x * ts, py = oy + b.y * ts, w = b.size * ts;
-      g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(px + 3, py + w - 4, w - 2, 4);
-      if (b.built < 1) {
-        g.globalAlpha = 0.35 + b.built * 0.6;
-        g.drawImage(rtsBuildingSprite(b.type, p.color, p.age, p.race), px, py, w, w);
-        g.globalAlpha = 1;
-        g.strokeStyle = '#8a6a3a'; g.lineWidth = Math.max(1, z);
-        for (let k = 0; k <= b.size; k++) { g.beginPath(); g.moveTo(px + k * ts, py); g.lineTo(px + k * ts, py + w); g.stroke(); }
-        g.beginPath(); g.moveTo(px, py + w / 2); g.lineTo(px + w, py + w / 2); g.stroke();
-      } else g.drawImage(rtsBuildingSprite(b.type, p.color, p.age, p.race), px, py, w, w);
-      if (b.type === 'fazenda' && b.built >= 1) { g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(px, py + w * (b.farmAmt / NODES.fazenda.amt), w, w * (1 - b.farmAmt / NODES.fazenda.amt)); }
-      // faixa da cor do dono
-      g.fillStyle = p.color; g.fillRect(px, py + w - 3, Math.min(w, 6 * z), 3);
-      if (sel.has(b.id)) {
-        g.strokeStyle = b.owner === s.playerId ? '#7dff7a' : '#ff6a5a'; g.lineWidth = 2; g.strokeRect(px + 1, py + 1, w - 2, w - 2);
-        if (b.rally && b.owner === s.playerId) this.flag(ox + b.rally[0] * ts, oy + b.rally[1] * ts, p.color);
+      const lit = visible(b.y * s.w + b.x) || visible((b.y + n - 1) * s.w + b.x + n - 1);
+      const depth = b.x + b.y + n;
+      const mine = b.owner === s.playerId;
+      // contorno no chão: cor do dono / seleção
+      objs.push([-1, () => {
+        if (sel.has(b.id)) this.diamond(b.x, b.y, n, null, mine ? '#7dff7a' : '#ff6a5a', 2);
+        else this.diamond(b.x, b.y, n, b.type === 'fazenda' ? null : 'rgba(0,0,0,0.28)', p.color + 'aa', 1);
+      }]);
+      if (b.type === 'fazenda') {
+        this.hits.push({ kind: 'b', id: b.id, x0: ccx - n * HW, y0: by - n * 2 * HH, x1: ccx + n * HW, y1: by, depth: depth - n, diamond: b });
+        objs.push([depth, () => this.bldOverlay(b, p, sel, ccx, by - n * HH * 1.6, n * HW * 1.2)]);
+        continue;
       }
-      if (sel.has(b.id) || b.hp < b.maxhp || b.built < 1) this.bar(px + 2, py - 6, w - 4, b.built < 1 ? b.built : b.hp / b.maxhp, b.built < 1 ? '#e6b422' : null);
-      if (b.queue.length && b.owner === s.playerId) {
-        const q = b.queue[0];
-        g.fillStyle = '#5aa0e0'; g.fillRect(px + 2, py + w - 7, (w - 4) * Math.min(1, q.t / q.total), 3);
-      }
+      const img = rtsBuildingSprite(b.type, p.color, p.age, p.race);
+      let w, h;
+      if (isExternal(img)) { w = n * 2 * HW; h = img.height * (w / img.width); }
+      else { w = n * 2 * HW * 0.8; h = w; }
+      const top = isExternal(img) ? by - h : by - n * HH * 0.45 - h;
+      this.hits.push({ kind: 'b', id: b.id, x0: ccx - w / 2, y0: top, x1: ccx + w / 2, y1: by, depth });
+      objs.push([depth, () => {
+        const im = lit ? img : darkened(img);
+        if (b.built < 1) {
+          g.globalAlpha = 0.35 + b.built * 0.6; g.drawImage(im, ccx - w / 2, top, w, h); g.globalAlpha = 1;
+          // andaimes
+          g.strokeStyle = '#8a6a3a'; g.lineWidth = Math.max(1, z);
+          for (let k = 0; k <= 2; k++) { const xx = ccx - w / 2 + w * (0.15 + k * 0.35); g.beginPath(); g.moveTo(xx, by - n * HH); g.lineTo(xx, top + h * 0.25); g.stroke(); }
+        } else g.drawImage(im, ccx - w / 2, top, w, h);
+        this.bldOverlay(b, p, sel, ccx, top, w * 0.8);
+      }]);
     }
-    // unidades (interpoladas entre os passos da simulação)
+
+    // ---------------- unidades (interpoladas entre os passos da simulação)
     const a = ui.alpha ?? 1;
-    const order = [];
+    const us = 18 * z;
     for (const u of s.units) {
-      if (u.x < x0 - 1 || u.x > x1 + 2 || u.y < y0 - 1 || u.y > y1 + 2) continue;
       if (!visible(Math.floor(u.y) * s.w + Math.floor(u.x))) continue;
-      order.push(u);
-    }
-    order.sort((p, q) => p.y - q.y);
-    const us = ts * 0.95;
-    for (const u of order) {
-      const p = s.players[u.owner];
       const ix = (u.px ?? u.x) + (u.x - (u.px ?? u.x)) * a, iy = (u.py ?? u.y) + (u.y - (u.py ?? u.y)) * a;
-      const cx = ox + ix * ts, cy = oy + iy * ts;
-      const working = u.working && (u.order?.t === 'gather' || u.order?.t === 'farm' || u.order?.t === 'build');
-      const bob = working ? Math.abs(Math.sin(now * 8 + u.id)) * z * 1.5 : 0;
-      // sombra/anel
-      g.fillStyle = 'rgba(0,0,0,0.35)';
-      g.beginPath(); g.ellipse(cx, cy + us * 0.08, us * 0.3, us * 0.1, 0, 0, 7); g.fill();
-      if (sel.has(u.id)) { g.strokeStyle = u.owner === s.playerId ? '#7dff7a' : '#ff6a5a'; g.lineWidth = 2; g.beginPath(); g.ellipse(cx, cy + us * 0.08, us * 0.36, us * 0.13, 0, 0, 7); g.stroke(); }
-      else { g.strokeStyle = p.color; g.lineWidth = 1.5; g.beginPath(); g.ellipse(cx, cy + us * 0.08, us * 0.3, us * 0.1, 0, 0, 7); g.stroke(); }
-      const spr = unitSprite(u.type, p.color, p.race);
-      g.save();
-      g.translate(cx, cy - us * 0.82 - bob);
-      if (u.face < 0) g.scale(-1, 1);
-      g.drawImage(spr, -us / 2, 0, us, us);
-      g.restore();
-      if (u.carry && u.carry.a > 0.5) { g.fillStyle = RES_INFO[u.carry.r].cor; g.fillRect(cx - us * 0.32 * u.face - z * 2, cy - us * 0.55, z * 4, z * 4); }
-      if (sel.has(u.id) || u.hp < u.maxhp) this.bar(cx - us * 0.3, cy - us * 0.95, us * 0.6, u.hp / u.maxhp);
-      if (u.hitT && now - u.hitT < 0.15) { g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(cx - us * 0.3, cy - us * 0.8, us * 0.6, us * 0.8); }
+      const [cx, cy] = this.toScreen(ix, iy);
+      if (cx < -us || cx > W + us || cy < -us || cy > H + us * 2) continue;
+      this.hits.push({ kind: 'u', id: u.id, cx, cy: cy - us * 0.45, r: us * 0.55, depth: ix + iy });
+      objs.push([ix + iy, () => this.unit(s, u, cx, cy, us, sel, now)]);
     }
     // corpos que somem
     for (const f of s.fx) {
       if (f.kind !== 'morte' || now - f.t > 1.5) continue;
       if (!visible(Math.floor(f.y) * s.w + Math.floor(f.x))) continue;
-      const p = s.players[f.owner];
-      g.globalAlpha = 1 - (now - f.t) / 1.5;
-      g.save(); g.translate(ox + f.x * ts, oy + f.y * ts - us * 0.2); g.rotate(1.4);
-      g.drawImage(unitSprite(f.type, p.color, p.race), -us / 2, -us / 2, us, us);
-      g.restore(); g.globalAlpha = 1;
+      const p = s.players[f.owner], [cx, cy] = this.toScreen(f.x, f.y);
+      objs.push([f.x + f.y - 0.01, () => {
+        g.globalAlpha = 1 - (now - f.t) / 1.5;
+        g.save(); g.translate(cx, cy - us * 0.2); g.rotate(1.4);
+        g.drawImage(unitSprite(f.type, p.color, p.race), -us / 2, -us / 2, us, us);
+        g.restore(); g.globalAlpha = 1;
+      }]);
     }
-    // flechas
+
+    // ---------------- tudo o que fica em pé, de trás para a frente
+    objs.sort((p, q) => p[0] - q[0]);
+    for (const o of objs) o[1]();
+
+    // flechas (com arco)
     g.strokeStyle = '#e8e0c0'; g.lineWidth = Math.max(1, z * 0.8);
     for (const pr of s.proj) {
-      const k = Math.min(1, pr.t / pr.dur);
-      const x = pr.x + (pr.tx - pr.x) * k, y = pr.y + (pr.ty - pr.y) * k - Math.sin(k * Math.PI) * 0.8;
-      const k2 = Math.max(0, k - 0.08);
-      const x2 = pr.x + (pr.tx - pr.x) * k2, y2 = pr.y + (pr.ty - pr.y) * k2 - Math.sin(k2 * Math.PI) * 0.8;
+      const k = Math.min(1, pr.t / pr.dur), k2 = Math.max(0, k - 0.08);
+      const x = pr.x + (pr.tx - pr.x) * k, y = pr.y + (pr.ty - pr.y) * k;
       if (!visible(Math.floor(y) * s.w + Math.floor(x))) continue;
-      g.beginPath(); g.moveTo(ox + x2 * ts, oy + y2 * ts); g.lineTo(ox + x * ts, oy + y * ts); g.stroke();
-    }
-    // névoa
-    if (!reveal) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-      const v = vis[y * s.w + x];
-      if (v === 0) { g.fillStyle = '#0b0b10'; g.fillRect(ox + x * ts, oy + y * ts, ts + 1, ts + 1); }
-      else if (v === 1) { g.fillStyle = 'rgba(8,8,14,0.5)'; g.fillRect(ox + x * ts, oy + y * ts, ts, ts); }
+      const x2 = pr.x + (pr.tx - pr.x) * k2, y2 = pr.y + (pr.ty - pr.y) * k2;
+      const [ax, ay] = this.toScreen(x, y), [bx2, by2] = this.toScreen(x2, y2);
+      const lift = 10 * z, arc = 18 * z;
+      g.beginPath(); g.moveTo(bx2, by2 - lift - Math.sin(k2 * Math.PI) * arc); g.lineTo(ax, ay - lift - Math.sin(k * Math.PI) * arc); g.stroke();
     }
     // marcadores de ordem (clique direito)
     for (const m of ui.markers || []) {
       const k = (performance.now() - m.t0) / 500;
       if (k > 1) continue;
+      const [mx, my] = this.toScreen(m.x, m.y);
       g.strokeStyle = m.color; g.lineWidth = 2;
-      g.beginPath(); g.ellipse(ox + m.x * ts, oy + m.y * ts, ts * 0.45 * (1 - k * 0.5), ts * 0.2 * (1 - k * 0.5), 0, 0, 7); g.stroke();
+      g.beginPath(); g.ellipse(mx, my, HW * 0.7 * (1 - k * 0.5), HH * 0.7 * (1 - k * 0.5), 0, 0, 7); g.stroke();
     }
     // fantasma de construção
     if (ui.ghost) {
-      const { type, x, y, ok } = ui.ghost, B = BUILDINGS[type], p = s.players[s.playerId];
-      const px = ox + x * ts, py = oy + y * ts, w = B.size * ts;
-      g.globalAlpha = 0.6; g.drawImage(rtsBuildingSprite(type, p.color, p.age, p.race), px, py, w, w); g.globalAlpha = 1;
-      g.fillStyle = ok ? 'rgba(80,255,120,0.25)' : 'rgba(255,60,60,0.35)'; g.fillRect(px, py, w, w);
-      g.strokeStyle = ok ? '#7dff7a' : '#ff5a4a'; g.lineWidth = 2; g.strokeRect(px, py, w, w);
-      if (B.tiro) { g.strokeStyle = 'rgba(255,255,255,0.25)'; g.beginPath(); g.arc(px + w / 2, py + w / 2, (B.tiro.range + B.size / 2) * ts, 0, 7); g.stroke(); }
+      const { type, x, y, ok } = ui.ghost, B = BUILDINGS[type], p = s.players[s.playerId], n = B.size;
+      this.diamond(x, y, n, ok ? 'rgba(80,255,120,0.25)' : 'rgba(255,60,60,0.35)', ok ? '#7dff7a' : '#ff5a4a', 2);
+      if (type !== 'fazenda') {
+        const img = rtsBuildingSprite(type, p.color, p.age, p.race);
+        const [bx, by] = this.toScreen(x + n, y + n), [ccx] = this.toScreen(x + n / 2, y + n / 2);
+        let w, h;
+        if (isExternal(img)) { w = n * 2 * HW; h = img.height * (w / img.width); } else { w = n * 2 * HW * 0.8; h = w; }
+        const top = isExternal(img) ? by - h : by - n * HH * 0.45 - h;
+        g.globalAlpha = 0.6; g.drawImage(img, ccx - w / 2, top, w, h); g.globalAlpha = 1;
+      }
+      if (B.tiro) {
+        const [cx, cy] = this.toScreen(x + n / 2, y + n / 2), r = (B.tiro.range + n / 2) * Math.SQRT2;
+        g.strokeStyle = 'rgba(255,255,255,0.3)'; g.lineWidth = 1;
+        g.beginPath(); g.ellipse(cx, cy, r * HW, r * HH, 0, 0, 7); g.stroke();
+      }
     }
     // caixa de seleção
     if (ui.box) {
@@ -171,6 +274,43 @@ export class RTSRenderer {
       g.strokeStyle = '#7dff7a'; g.lineWidth = 1; g.strokeRect(Math.min(bx0, bx1) + 0.5, Math.min(by0, by1) + 0.5, Math.abs(bx1 - bx0), Math.abs(by1 - by0));
     }
     this.minimap(s, reveal);
+  }
+
+  unit(s, u, cx, cy, us, sel, now) {
+    const g = this.g, z = this.cam.zoom, p = s.players[u.owner];
+    const working = u.working && (u.order?.t === 'gather' || u.order?.t === 'farm' || u.order?.t === 'build');
+    const bob = working ? Math.abs(Math.sin(now * 8 + u.id)) * z * 1.5 : 0;
+    // sombra / anel (elipse 2:1 = círculo no chão isométrico)
+    g.fillStyle = 'rgba(0,0,0,0.35)';
+    g.beginPath(); g.ellipse(cx, cy, us * 0.32, us * 0.16, 0, 0, 7); g.fill();
+    if (sel.has(u.id)) { g.strokeStyle = u.owner === s.playerId ? '#7dff7a' : '#ff6a5a'; g.lineWidth = 2; g.beginPath(); g.ellipse(cx, cy, us * 0.4, us * 0.2, 0, 0, 7); g.stroke(); }
+    else { g.strokeStyle = p.color; g.lineWidth = 1.5; g.beginPath(); g.ellipse(cx, cy, us * 0.32, us * 0.16, 0, 0, 7); g.stroke(); }
+    const spr = unitSprite(u.type, p.color, p.race);
+    g.save();
+    g.translate(cx, cy - us * 0.9 - bob);
+    if (u.face < 0) g.scale(-1, 1);
+    g.drawImage(spr, -us / 2, 0, us, us);
+    g.restore();
+    if (u.carry && u.carry.a > 0.5) { g.fillStyle = RES_INFO[u.carry.r].cor; g.fillRect(cx - us * 0.32 * u.face - z * 2, cy - us * 0.6, z * 4, z * 4); }
+    if (sel.has(u.id) || u.hp < u.maxhp) this.bar(cx - us * 0.3, cy - us * 1.05, us * 0.6, u.hp / u.maxhp);
+    if (u.hitT && now - u.hitT < 0.15) { g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(cx - us * 0.3, cy - us * 0.85, us * 0.6, us * 0.8); }
+  }
+  bldOverlay(b, p, sel, cx, top, bw) {
+    const g = this.g;
+    if (sel.has(b.id) && b.rally && b.owner === this.lastPid) { const [fx, fy] = this.toScreen(b.rally[0], b.rally[1]); this.flag(fx, fy, p.color); }
+    if (sel.has(b.id) || b.hp < b.maxhp || b.built < 1) this.bar(cx - bw / 2, top - 6, bw, b.built < 1 ? b.built : b.hp / b.maxhp, b.built < 1 ? '#e6b422' : null);
+    if (b.queue.length && b.owner === this.lastPid) {
+      const q = b.queue[0];
+      g.fillStyle = '#5aa0e0'; g.fillRect(cx - bw / 2, top - 1, bw * Math.min(1, q.t / q.total), 3);
+    }
+  }
+  /** losango no chão cobrindo n x n tiles a partir de (x, y) */
+  diamond(x, y, n, fill, stroke, lw = 1) {
+    const g = this.g;
+    const pts = [this.toScreen(x, y), this.toScreen(x + n, y), this.toScreen(x + n, y + n), this.toScreen(x, y + n)];
+    g.beginPath(); pts.forEach(([px, py], i) => i ? g.lineTo(px, py) : g.moveTo(px, py)); g.closePath();
+    if (fill) { g.fillStyle = fill; g.fill(); }
+    if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw; g.stroke(); }
   }
   bar(x, y, w, f, col = null) {
     const g = this.g, h = Math.max(3, this.cam.zoom * 1.5);
@@ -184,38 +324,76 @@ export class RTSRenderer {
     g.fillStyle = color; g.fillRect(x + z, y - 10 * z, 5 * z, 3 * z);
   }
 
+  /** O que está sob o cursor (na tela): unidade, prédio ou recurso — o da frente ganha. */
+  pick(sx, sy, filter = null) {
+    let best = null, bd = Infinity;
+    for (const h of this.hits) {
+      if (h.kind !== 'u' || (filter && !filter(h))) continue;
+      const d = Math.hypot(h.cx - sx, h.cy - sy);
+      if (d < h.r && d < bd) { bd = d; best = h; }
+    }
+    if (best) return best;
+    for (const h of this.hits) {
+      if (h.kind === 'u' || (filter && !filter(h))) continue;
+      if (sx < h.x0 || sx > h.x1 || sy < h.y0 || sy > h.y1) continue;
+      if (h.diamond) { const [wx, wy] = this.toWorld(sx, sy), b = h.diamond; if (wx < b.x || wy < b.y || wx > b.x + b.size || wy > b.y + b.size) continue; }
+      if (!best || h.depth > best.depth) best = h;
+    }
+    return best;
+  }
+
+  // ---------------- minimapa em losango
+  mmGeom(s) {
+    const a = Math.min(MM_W / (s.w + s.h), 2 * MM_H / (s.w + s.h));
+    return { a, ox: (MM_W - (s.w + s.h) * a) / 2 + s.h * a, oy: (MM_H - (s.w + s.h) * a / 2) / 2 };
+  }
+  /** pixel do minimapa -> mundo */
+  mmToWorld(s, px, py) {
+    const { a, ox, oy } = this.mmGeom(s);
+    const u = (px - ox) / a, v = (py - oy) * 2 / a;
+    return [(u + v) / 2, (v - u) / 2];
+  }
   minimap(s, reveal) {
     const mm = this.mm, g = this.mg;
-    const sc = Math.max(1, Math.floor(180 / Math.max(s.w, s.h)));
-    if (mm.width !== s.w * sc) { mm.width = s.w * sc; mm.height = s.h * sc; }
+    this.lastPid = s.playerId;
+    if (mm.width !== MM_W || mm.height !== MM_H) { mm.width = MM_W; mm.height = MM_H; }
     const now = performance.now();
-    if (!this.mmBase || now - this.mmT > 700) {
+    if (!this.mmBase || this.mmBase.width !== s.w || now - this.mmT > 700) {
       this.mmT = now;
       const c = this.mmBase || (this.mmBase = document.createElement('canvas'));
-      c.width = mm.width; c.height = mm.height;
+      c.width = s.w; c.height = s.h;
       const cg = c.getContext('2d');
-      cg.fillStyle = '#000'; cg.fillRect(0, 0, c.width, c.height);
+      cg.fillStyle = '#000'; cg.fillRect(0, 0, s.w, s.h);
       for (let i = 0; i < s.tiles.length; i++) {
         if (!reveal && !s.vis[i]) continue;
         const t = s.tiles[i];
         const n = t.amt > 0 && t.t !== 'floresta' ? nodeOf(t) : null;
         cg.fillStyle = n ? RES_INFO[n.res].cor : TERRAINS[t.t].cor;
-        cg.fillRect(t.x * sc, t.y * sc, sc, sc);
-        if (s.vis[i] === 1 && !reveal) { cg.fillStyle = 'rgba(0,0,0,0.35)'; cg.fillRect(t.x * sc, t.y * sc, sc, sc); }
+        cg.fillRect(t.x, t.y, 1, 1);
+        if (s.vis[i] === 1 && !reveal) { cg.fillStyle = 'rgba(0,0,0,0.35)'; cg.fillRect(t.x, t.y, 1, 1); }
       }
     }
+    const { a, ox, oy } = this.mmGeom(s);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.fillStyle = '#000'; g.fillRect(0, 0, MM_W, MM_H);
+    g.imageSmoothingEnabled = false;
+    g.setTransform(a, a / 2, -a, a / 2, ox, oy); // (x, y) do mundo -> losango
     g.drawImage(this.mmBase, 0, 0);
     for (const b of s.buildings) {
       if (!reveal && !s.vis[b.y * s.w + b.x]) continue;
-      g.fillStyle = s.players[b.owner].color; g.fillRect(b.x * sc, b.y * sc, b.size * sc, b.size * sc);
+      g.fillStyle = s.players[b.owner].color; g.fillRect(b.x, b.y, b.size, b.size);
     }
+    const us = Math.max(1.5, 2 / a);
     for (const u of s.units) {
       if (!reveal && s.vis[Math.floor(u.y) * s.w + Math.floor(u.x)] !== 2) continue;
-      g.fillStyle = s.players[u.owner].color; g.fillRect(u.x * sc - 1, u.y * sc - 1, Math.max(2, sc), Math.max(2, sc));
+      g.fillStyle = s.players[u.owner].color; g.fillRect(u.x - us / 2, u.y - us / 2, us, us);
     }
-    const ts = this.ts;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    // a tela é um retângulo também no minimapa
+    const W = this.c.width, H = this.c.height;
+    const toMM = (sx, sy) => { const [wx, wy] = this.toWorld(sx, sy); return [ox + (wx - wy) * a, oy + (wx + wy) * a / 2]; };
+    const [x0, y0] = toMM(0, 0), [x1, y1] = toMM(W, H);
     g.strokeStyle = '#fff'; g.lineWidth = 1;
-    g.strokeRect(this.cam.x / ts * sc, this.cam.y / ts * sc, this.c.width / ts * sc, this.c.height / ts * sc);
-    this.mmScale = sc;
+    g.strokeRect(Math.round(x0) + 0.5, Math.round(y0) + 0.5, x1 - x0, y1 - y0);
   }
 }

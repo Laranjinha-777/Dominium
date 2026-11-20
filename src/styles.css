@@ -57,8 +57,8 @@ img.yi { width: 14px; height: 14px; image-rendering: pixelated; vertical-align: 
 .speed button.on { background: #5a3a14; border-color: var(--gold); color: #ffe9b0; }
 
 /* painel inferior */
-#bottom-panel { position: fixed; left: 204px; right: 0; bottom: 0; height: 168px; display: flex; gap: 8px; padding: 6px 8px; background: linear-gradient(#241a10, #140e08); border-top: 3px solid #6a5434; z-index: 5; }
-#minimap { position: fixed; left: 0; bottom: 0; width: 204px; height: 204px; object-fit: contain; background: #000; border: 3px solid #6a5434; border-left: 0; border-bottom: 0; z-index: 6; cursor: pointer; image-rendering: pixelated; }
+#bottom-panel { position: fixed; left: 259px; right: 0; bottom: 0; height: 168px; display: flex; gap: 8px; padding: 6px 8px; background: linear-gradient(#241a10, #140e08); border-top: 3px solid #6a5434; z-index: 5; }
+#minimap { position: fixed; left: 0; bottom: 0; width: 259px; height: 171px; object-fit: contain; background: #000; border: 3px solid #6a5434; border-left: 0; border-bottom: 0; z-index: 6; cursor: pointer; image-rendering: pixelated; }
 .sel-info { flex: 1; min-width: 0; background: #1a140e; border: 1px solid #4a3a24; padding: 6px 8px; overflow: hidden; }
 .sel-info b { font-family: var(--title); font-size: 12px; }
 .sel-info .single { display: flex; gap: 10px; align-items: flex-start; }

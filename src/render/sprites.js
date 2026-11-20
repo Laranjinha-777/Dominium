@@ -1,14 +1,16 @@
 // =====================================================================
-//  SPRITES — arte provisória gerada por código (16x16).
-//  Para usar a SUA pixel art: coloque PNGs 16x16 em /assets e liste os
-//  nomes em assets/manifest.json (veja assets/README.md). Qualquer chave
-//  presente no manifesto substitui o sprite provisório automaticamente.
+//  SPRITES — sua pixel art (public/assets, câmera isométrica, 32x32) e,
+//  enquanto um desenho não existe, arte provisória gerada por código.
+//  O manifesto assets/manifest.json é gerado sozinho pelo Vite com todos
+//  os PNGs da pasta. Nomes com sufixo _00, _01... viram variações.
 // =====================================================================
 import { TILE, RACES } from '../core/data.js';
 import { hash2 } from '../core/rng.js';
 
 const cache = new Map();
 const external = new Map();
+// grupos de variações: "terrain_planicie_00", "_01"... formam o grupo "terrain_planicie"
+const groups = new Map();
 
 export async function loadAssets() {
   try {
@@ -21,8 +23,72 @@ export async function loadAssets() {
       img.onerror = () => { console.warn('Sprite não encontrado:', key); ok(); };
       img.src = `assets/${key}.png`;
     })));
+    for (const key of [...external.keys()].sort()) {
+      const m = /^(.*)_(\d+)$/.exec(key);
+      if (!m) continue;
+      if (!groups.has(m[1])) groups.set(m[1], []);
+      groups.get(m[1]).push(external.get(key));
+    }
   } catch { /* sem manifesto: usa só a arte provisória */ }
 }
+/** Todas as variações de um grupo (ou null se você ainda não desenhou nenhuma). */
+export function spriteGroup(name) {
+  const g = groups.get(name);
+  if (g) return g;
+  return external.has(name) ? [external.get(name)] : null;
+}
+/** Uma variação escolhida de forma fixa pela posição (o mesmo tile sempre mostra a mesma). */
+export function pickVariant(name, x, y, salt = 0) {
+  const g = spriteGroup(name);
+  if (!g) return null;
+  return g[Math.floor(hash2(x, y, 7 + salt) * g.length)];
+}
+
+// ------------------------------------------------------------ isométrico (provisório)
+// Bloco no formato da sua arte: 32x32, face de cima em losango (y 8..24), laterais até y 31.
+export function isoBlock(top, depth = 8) {
+  return get('p_iso_' + top + '_' + depth, () => {
+    const c = document.createElement('canvas'); c.width = 32; c.height = 32;
+    const g = c.getContext('2d');
+    const poly = (pts, col) => { g.fillStyle = col; g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fill(); };
+    poly([[0, 16], [16, 24], [16, 24 + depth], [0, 16 + depth]], shade(top, -0.35));
+    poly([[32, 16], [16, 24], [16, 24 + depth], [32, 16 + depth]], shade(top, -0.5));
+    poly([[16, 8], [32, 16], [16, 24], [0, 16]], top);
+    g.fillStyle = shade(top, 0.15);
+    for (let i = 0; i < 6; i++) g.fillRect(8 + Math.floor(hash2(i, top.length, 3) * 14), 13 + Math.floor(hash2(i, 2, 5) * 6), 2, 1);
+    return c;
+  });
+}
+/** Versão escurecida (área explorada mas fora da visão). */
+const darkCache = new WeakMap();
+export function darkened(img) {
+  let d = darkCache.get(img);
+  if (!d) {
+    d = document.createElement('canvas'); d.width = img.width; d.height = img.height;
+    const g = d.getContext('2d');
+    g.drawImage(img, 0, 0);
+    g.globalCompositeOperation = 'source-atop';
+    g.fillStyle = 'rgba(6,6,14,0.55)'; g.fillRect(0, 0, d.width, d.height);
+    darkCache.set(img, d);
+  }
+  return d;
+}
+/** Versão tingida de uma imagem (ex.: colinas = grama mais seca). */
+const tintCache = new Map();
+export function tinted(img, color) {
+  let m = tintCache.get(color); if (!m) tintCache.set(color, m = new WeakMap());
+  let d = m.get(img);
+  if (!d) {
+    d = document.createElement('canvas'); d.width = img.width; d.height = img.height;
+    const g = d.getContext('2d');
+    g.drawImage(img, 0, 0);
+    g.globalCompositeOperation = 'source-atop';
+    g.fillStyle = color; g.fillRect(0, 0, d.width, d.height);
+    m.set(img, d);
+  }
+  return d;
+}
+export const isExternal = img => typeof HTMLImageElement !== 'undefined' && img instanceof HTMLImageElement;
 
 function canvas16(draw) {
   const c = document.createElement('canvas');
@@ -344,4 +410,3 @@ export function rtsBuildingIconURL(type, color, age, race) {
 }
 
 // a arte externa de unidade não é recolorida: o círculo/bandeira da civ indica o dono
-export const isExternal = key => external.has(key);

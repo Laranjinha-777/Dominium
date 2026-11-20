@@ -89,6 +89,20 @@ tools/rts-sim.mjs          partida IA x IA sem navegador
 
 ## Sua pixel art
 
-Hoje a arte é provisória, gerada por código. Coloque PNGs em `public/assets/` e liste em
-`public/assets/manifest.json` (detalhes em `public/assets/README.md`). Prédios usam a chave
-`bld_<tipo>` ou `bld_<raça>_<tipo>` (imagem de 16 px por tile: casa 32x32, quartel 48x48...).
+O mapa usa **câmera isométrica** com tiles de **32x32** (face de cima em losango de 32x16, da
+linha 8 à 24 da imagem). Solte os PNGs em `public/assets/`: o `manifest.json` é gerado sozinho
+pelo Vite. Nomes com sufixo `_00`, `_01`... viram **variações** sorteadas por tile.
+
+| Grupo | Uso no jogo |
+|---|---|
+| `terrain_planicie`, `terrain_floresta`, `terrain_deserto` (+ `terrain_deserto_rachado`) | chão; colinas usam a planície tingida |
+| `terrain_pedra` + `decor_rocha_alta` | montanhas |
+| `terrain_agua_rasa` / `terrain_agua` / `terrain_agua_funda` | água na beira / normal / funda |
+| `decor_rocha_agua`, `fx_brilho_agua` | rochas no mar e brilho animado |
+| `res_ouro`, `res_ferro`, `res_pedra` | jazidas (desenhadas 10 px acima do tile) |
+| `decor_flor`, `decor_arbusto` | enfeites na grama |
+| `bld_fazenda_solo` | fazenda, da terra vazia (00) à plantação cheia |
+
+Prédios: `bld_<tipo>` ou `bld_<raça>_<tipo>`, com largura = tamanho x 32 px (casa 2x2 = 64 px)
+e a ponta de baixo do losango encostada na borda de baixo da imagem. Enquanto não existem, o
+jogo usa a arte provisória gerada por código.

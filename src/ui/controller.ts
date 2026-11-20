@@ -109,30 +109,38 @@ export function setSel(ids: number[]) { useUI.setState({ sel: ids, placing: null
 export function goTo(x: number, y: number) { R.panTo(x, y); }
 export function focusSel() { const e = selected()[0]; if (e) { const [x, y] = center(e); R.panTo(x, y); } }
 
-function entityAt(wx: number, wy: number): Ent | null {
+// o que está sob o cursor (coordenadas de TELA): o renderizador sabe onde desenhou cada coisa
+function entityAt(sx: number, sy: number): Ent | null {
   const s = getS();
-  let best: Ent = null, bd = 0.55;
-  for (const u of s.units) {
-    if (!reveal && s.vis[Math.floor(u.y) * s.w + Math.floor(u.x)] !== 2) continue;
-    const d = Math.hypot(u.x - wx, u.y - 0.35 - wy);
-    if (d < bd) { bd = d; best = u; }
-  }
-  if (best) return best;
+  const h = R.pick(sx, sy, (h: any) => h.kind !== 'res');
+  if (h) return s.ents.get(h.id) || null;
+  const [wx, wy] = R.toWorld(sx, sy);
   const t = tileAt(s, Math.floor(wx), Math.floor(wy));
   if (t && t.bld !== -1 && (reveal || s.vis[t.y * s.w + t.x])) return s.ents.get(t.bld);
   return null;
 }
+// ponto do mundo para uma ordem: se o cursor está sobre algo alto (unidade, prédio, minério), mira nele
+function orderPoint(sx: number, sy: number): [number, number] {
+  const s = getS(), h = R.pick(sx, sy);
+  if (h?.kind === 'res') return [h.x + 0.5, h.y + 0.5];
+  if (h) { const e = s.ents.get(h.id); if (e) return e.kind === 'u' ? [e.x, e.y] : center(e) as [number, number]; }
+  return R.toWorld(sx, sy);
+}
+const onScreen = (u: Ent, x0 = 0, y0 = 0, x1 = window.innerWidth, y1 = window.innerHeight) => {
+  const [sx, sy] = R.toScreen(u.x, u.y);
+  const cy = sy - 8 * R.cam.zoom; // meio do corpo
+  return sx >= x0 && sx <= x1 && cy >= y0 && cy <= y1;
+};
 let lastClick = { t: 0, id: -1 };
-function clickSelect(wx: number, wy: number, shift: boolean) {
+function clickSelect(sx: number, sy: number, shift: boolean) {
   const s = getS();
-  const e = entityAt(wx, wy);
+  const e = entityAt(sx, sy);
   const st = useUI.getState();
   if (!e) { if (!shift) setSel([]); return; }
   const now = performance.now();
   // duplo clique: todos do mesmo tipo visíveis na tela
   if (lastClick.id === e.id && now - lastClick.t < 350 && e.kind === 'u' && e.owner === s.playerId) {
-    const [ax, ay] = R.toWorld(0, 0), [bx, by] = R.toWorld(window.innerWidth, window.innerHeight);
-    setSel(s.units.filter((u: Ent) => u.owner === s.playerId && u.type === e.type && u.x >= ax && u.x <= bx && u.y >= ay && u.y <= by).map((u: Ent) => u.id));
+    setSel(s.units.filter((u: Ent) => u.owner === s.playerId && u.type === e.type && onScreen(u)).map((u: Ent) => u.id));
     return;
   }
   lastClick = { t: now, id: e.id };
@@ -141,9 +149,8 @@ function clickSelect(wx: number, wy: number, shift: boolean) {
 }
 function boxSelect(b: any, shift: boolean) {
   const s = getS();
-  const [ax, ay] = R.toWorld(Math.min(b.x0, b.x1), Math.min(b.y0, b.y1));
-  const [bx, by] = R.toWorld(Math.max(b.x0, b.x1), Math.max(b.y0, b.y1));
-  let ids: number[] = s.units.filter((u: Ent) => u.owner === s.playerId && u.x >= ax && u.x <= bx && u.y - 0.4 >= ay - 0.5 && u.y - 0.4 <= by).map((u: Ent) => u.id);
+  const x0 = Math.min(b.x0, b.x1), x1 = Math.max(b.x0, b.x1), y0 = Math.min(b.y0, b.y1), y1 = Math.max(b.y0, b.y1);
+  let ids: number[] = s.units.filter((u: Ent) => u.owner === s.playerId && (reveal || s.vis[Math.floor(u.y) * s.w + Math.floor(u.x)] === 2) && onScreen(u, x0, y0, x1, y1)).map((u: Ent) => u.id);
   // soldados e aldeões juntos: fica só com os soldados (como no AoE II)
   const mil = ids.filter(id => !UNITS[s.ents.get(id).type].villager);
   if (mil.length && mil.length < ids.length) ids = mil;
@@ -292,7 +299,8 @@ function bindInput(cv: HTMLCanvasElement, minimap: HTMLCanvasElement) {
     if (e.button === 1) { drag = { pan: true, x: e.clientX, y: e.clientY, cx: R.cam.x, cy: R.cam.y }; e.preventDefault(); return; }
     if (e.button === 2) {
       if (st.placing || st.mode) { useUI.setState({ placing: null, mode: null }); return; }
-      order(wx, wy); return;
+      const [ox, oy] = orderPoint(e.clientX, e.clientY);
+      order(ox, oy); return;
     }
     if (st.placing) { place(e.shiftKey); return; }
     if (st.mode === 'attack') { cmdMove(getS(), myUnits(), wx, wy, true); marker(wx, wy, '#ff5a4a'); useUI.setState({ mode: null }); return; }
@@ -309,7 +317,7 @@ function bindInput(cv: HTMLCanvasElement, minimap: HTMLCanvasElement) {
     if (!drag) return;
     if (!drag.pan) {
       if (box) boxSelect(box, drag.shift);
-      else if (e.target === cv) { const [wx, wy] = R.toWorld(e.clientX, e.clientY); clickSelect(wx, wy, drag.shift); }
+      else if (e.target === cv) clickSelect(e.clientX, e.clientY, drag.shift);
     }
     drag = null; box = null;
   });
@@ -317,8 +325,10 @@ function bindInput(cv: HTMLCanvasElement, minimap: HTMLCanvasElement) {
   cv.addEventListener('wheel', e => { e.preventDefault(); R.setZoom(R.cam.zoom + (e.deltaY < 0 ? 1 : -1), e.clientX, e.clientY); }, { passive: false });
   const mmGo = (e: MouseEvent) => {
     const r = minimap.getBoundingClientRect();
-    const sc = (R.mmScale || 1) * (r.width / minimap.width);
-    const x = (e.clientX - r.left) / sc, y = (e.clientY - r.top) / sc;
+    const px = (e.clientX - r.left - minimap.clientLeft) * minimap.width / minimap.clientWidth;
+    const py = (e.clientY - r.top - minimap.clientTop) * minimap.height / minimap.clientHeight;
+    const s = getS(), [wx, wy] = R.mmToWorld(s, px, py);
+    const x = Math.max(0, Math.min(s.w - 0.01, wx)), y = Math.max(0, Math.min(s.h - 0.01, wy));
     if (e.button === 2) { order(x, y); return; }
     R.panTo(x, y);
   };
