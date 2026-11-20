@@ -251,7 +251,11 @@ export function yieldSprite(id) {
 }
 const urlCache = new Map();
 export function spriteURL(key, make) {
-  if (!urlCache.has(key)) urlCache.set(key, make().toDataURL());
+  if (!urlCache.has(key)) {
+    let img = make();
+    if (!img.toDataURL) { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0); img = c; }
+    urlCache.set(key, img.toDataURL());
+  }
   return urlCache.get(key);
 }
 export const yieldIconURL = id => spriteURL(`y_${id}`, () => yieldSprite(id));
@@ -349,8 +353,46 @@ function drawUnit(px, rawType, color, race) {
     case 'agente': px(5, 2 + by, '#1a1a2a', 6, 3); px(5, 7 + by, '#1a1a2a', 6, 6); px(7, 4 + by, '#e0e0e0', 1, 1); px(9, 4 + by, '#e0e0e0', 1, 1); px(11, 9 + by, '#c0c0c0', 2, 1); break;
   }
 }
+// Unidade em 8 direções (sua arte 32x32, pé na linha 29): unit_<tipo>_<n|ne|e|se|s|sw|w|nw>.
+// Se faltar uma direção, usa a espelhada (ne<->nw, e<->w, se<->sw).
+const MIRROR = { n: 'n', s: 's', ne: 'nw', nw: 'ne', e: 'w', w: 'e', se: 'sw', sw: 'se' };
+// Linha do pé (última linha com pixel) de cada imagem, medida uma vez.
+const footCache = new WeakMap();
+function footRow(img, fw) {
+  let r = footCache.get(img);
+  if (r == null) {
+    r = fw - 3;
+    try {
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, img.width, img.height).data;
+      for (let y = img.height - 1; y >= 0 && r === fw - 3; y--)
+        for (let x = 0; x < img.width; x++) if (d[(y * img.width + x) * 4 + 3] > 0) { r = y; break; }
+    } catch { /* imagem de outra origem: usa o padrão */ }
+    footCache.set(img, r);
+  }
+  return r;
+}
+/**
+ * Arte da unidade para uma direção. Com anim (ex.: 'andar'), procura a tira
+ * unit_<tipo>_<anim>_<dir>.png (quadros quadrados lado a lado) e escolhe o quadro
+ * pelo tempo t (em quadros). Sem anim, a pose parada unit_<tipo>_<dir>.png.
+ * Retorna { img, sx, fw, foot, flip } ou null.
+ */
+export function unitDirSprite(type, race, dir, anim = null, t = 0) {
+  const pre = anim ? `_${anim}` : '';
+  for (const k of [`${race}_${type}`, type]) {
+    for (const [d, flip] of [[dir, false], [MIRROR[dir], true]]) {
+      const img = external.get(`unit_${k}${pre}_${d}`);
+      if (!img) continue;
+      const fw = img.height, n = Math.max(1, Math.floor(img.width / fw));
+      return { img, sx: (Math.floor(t) % n) * fw, fw, foot: footRow(img, fw), flip };
+    }
+  }
+  return null;
+}
 export function unitSprite(type, color, race) {
-  return getAny([`unit_${race}_${type}`, `unit_${type}`, `p_unit_${type}_${color}_${race}`], () => canvas16(px => drawUnit(px, type, color, race)));
+  return getAny([`unit_${race}_${type}`, `unit_${type}`, `unit_${race}_${type}_s`, `unit_${type}_s`, `p_unit_${type}_${color}_${race}`], () => canvas16(px => drawUnit(px, type, color, race)));
 }
 // ------------------------------------------------------------ prédios do RTS (16 px por tile)
 const BLD_SIZE = { centro: 3, quartel: 3, arquearia: 3, estabulo: 3, mercado: 3, oficina: 3, fortaleza: 4, torre: 1 };

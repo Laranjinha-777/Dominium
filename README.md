@@ -106,3 +106,10 @@ pelo Vite. Nomes com sufixo `_00`, `_01`... viram **variações** sorteadas por 
 Prédios: `bld_<tipo>` ou `bld_<raça>_<tipo>`, com largura = tamanho x 32 px (casa 2x2 = 64 px)
 e a ponta de baixo do losango encostada na borda de baixo da imagem. Enquanto não existem, o
 jogo usa a arte provisória gerada por código.
+
+Unidades: pose parada `unit_<tipo>_<dir>.png` e animações em tira horizontal
+`unit_<tipo>_<animação>_<dir>.png` (quadros quadrados lado a lado; o pé é a última linha com
+pixel). Direções: `n`, `ne`, `e`, `se`, `s`, `sw`, `w`, `nw` — as que faltarem são espelhadas.
+Se o editor exporta quadros soltos (`North_0001.png`, `South-East_0002.png`...), coloque-os em
+`public/assets/` e rode `python tools/montar-tiras.py public/assets aldeao andar`: o script monta
+as tiras e guarda os originais em `art/`.

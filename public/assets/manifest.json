@@ -135,5 +135,18 @@
  "terrain_planicie_05",
  "terrain_planicie_06",
  "terrain_planicie_07",
- "terrain_planicie_08"
+ "terrain_planicie_08",
+ "unit_aldeao_andar_e",
+ "unit_aldeao_andar_n",
+ "unit_aldeao_andar_ne",
+ "unit_aldeao_andar_s",
+ "unit_aldeao_andar_se",
+ "unit_aldeao_e",
+ "unit_aldeao_n",
+ "unit_aldeao_ne",
+ "unit_aldeao_nw",
+ "unit_aldeao_s",
+ "unit_aldeao_se",
+ "unit_aldeao_sw",
+ "unit_aldeao_w"
 ]

@@ -9,10 +9,16 @@ import { TERRAINS } from '../core/data.js';
 import { BUILDINGS, NODES, RES_INFO } from '../rts/defs.js';
 import { nodeOf } from '../rts/sim.js';
 import { hash2 } from '../core/rng.js';
-import { resourceSprite, unitSprite, rtsBuildingSprite, pickVariant, spriteGroup, isoBlock, darkened, tinted, isExternal } from './sprites.js';
+import { resourceSprite, unitSprite, rtsBuildingSprite, pickVariant, spriteGroup, isoBlock, darkened, tinted, isExternal, unitDirSprite } from './sprites.js';
 
 const OBJ_UP = 10;          // objetos (minérios, rochas, flores) sobem 10 px: a base fica no meio do losango
 const MM_W = 256, MM_H = 168; // minimapa (losango)
+const DIRS = ['e', 'se', 's', 'sw', 'w', 'nw', 'n', 'ne'];
+// direção na TELA para um deslocamento (dx, dy) no mundo
+function screenDir(dx, dy) {
+  const a = Math.atan2((dx + dy) / 2, dx - dy);
+  return DIRS[(Math.round(a / (Math.PI / 4)) + 8) % 8];
+}
 
 export class RTSRenderer {
   constructor(canvas, minimap) {
@@ -21,6 +27,7 @@ export class RTSRenderer {
     this.cam = { x: 0, y: 0, zoom: 2 };
     this.camTarget = null;
     this.hits = [];
+    this.dirs = new Map(); // id da unidade -> direção que ela olha
     this.resize();
   }
   get HW() { return 16 * this.cam.zoom; }
@@ -205,12 +212,19 @@ export class RTSRenderer {
     // ---------------- unidades (interpoladas entre os passos da simulação)
     const a = ui.alpha ?? 1;
     const us = 18 * z;
+    if (this.dirs.size > s.units.length * 2 + 50) this.dirs.clear();
     for (const u of s.units) {
       if (!visible(Math.floor(u.y) * s.w + Math.floor(u.x))) continue;
       const ix = (u.px ?? u.x) + (u.x - (u.px ?? u.x)) * a, iy = (u.py ?? u.y) + (u.y - (u.py ?? u.y)) * a;
       const [cx, cy] = this.toScreen(ix, iy);
       if (cx < -us || cx > W + us || cy < -us || cy > H + us * 2) continue;
-      this.hits.push({ kind: 'u', id: u.id, cx, cy: cy - us * 0.45, r: us * 0.55, depth: ix + iy });
+      const race = s.players[u.owner].race, dir = this.facing(s, u);
+      const moving = u.px != null && (u.x !== u.px || u.y !== u.py);
+      // andando: tira de animação (10 quadros/s, cada unidade numa fase); parado: pose
+      const art = (moving && unitDirSprite(u.type, race, dir, 'andar', s.time * 10 + u.id * 2.3)) || unitDirSprite(u.type, race, dir);
+      if (art) this.hits.push({ kind: 'u', id: u.id, cx, cy: cy - 13 * z, r: 10 * z, depth: ix + iy });
+      else this.hits.push({ kind: 'u', id: u.id, cx, cy: cy - us * 0.45, r: us * 0.55, depth: ix + iy });
+      u._art = art;
       objs.push([ix + iy, () => this.unit(s, u, cx, cy, us, sel, now)]);
     }
     // corpos que somem
@@ -285,15 +299,38 @@ export class RTSRenderer {
     g.beginPath(); g.ellipse(cx, cy, us * 0.32, us * 0.16, 0, 0, 7); g.fill();
     if (sel.has(u.id)) { g.strokeStyle = u.owner === s.playerId ? '#7dff7a' : '#ff6a5a'; g.lineWidth = 2; g.beginPath(); g.ellipse(cx, cy, us * 0.4, us * 0.2, 0, 0, 7); g.stroke(); }
     else { g.strokeStyle = p.color; g.lineWidth = 1.5; g.beginPath(); g.ellipse(cx, cy, us * 0.32, us * 0.16, 0, 0, 7); g.stroke(); }
-    const spr = unitSprite(u.type, p.color, p.race);
-    g.save();
-    g.translate(cx, cy - us * 0.9 - bob);
-    if (u.face < 0) g.scale(-1, 1);
-    g.drawImage(spr, -us / 2, 0, us, us);
-    g.restore();
+    const art = u._art;
+    if (art) { // sua arte: o pé (última linha com pixel) fica no ponto da unidade
+      g.save();
+      g.translate(cx, cy - bob);
+      if (art.flip) g.scale(-1, 1);
+      g.drawImage(art.img, art.sx, 0, art.fw, art.fw, -art.fw / 2 * z, -art.foot * z, art.fw * z, art.fw * z);
+      g.restore();
+      us = 28 * z; // barras e marcas acima da cabeça
+    } else {
+      const spr = unitSprite(u.type, p.color, p.race);
+      g.save();
+      g.translate(cx, cy - us * 0.9 - bob);
+      if (u.face < 0) g.scale(-1, 1);
+      g.drawImage(spr, -us / 2, 0, us, us);
+      g.restore();
+    }
     if (u.carry && u.carry.a > 0.5) { g.fillStyle = RES_INFO[u.carry.r].cor; g.fillRect(cx - us * 0.32 * u.face - z * 2, cy - us * 0.6, z * 4, z * 4); }
     if (sel.has(u.id) || u.hp < u.maxhp) this.bar(cx - us * 0.3, cy - us * 1.05, us * 0.6, u.hp / u.maxhp);
     if (u.hitT && now - u.hitT < 0.15) { g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(cx - us * 0.3, cy - us * 0.85, us * 0.6, us * 0.8); }
+  }
+  /** Para onde a unidade olha: para o alvo enquanto trabalha/luta, senão para onde anda. */
+  facing(s, u) {
+    let dx = u.x - (u.px ?? u.x), dy = u.y - (u.py ?? u.y);
+    const o = u.order;
+    if (dx * dx + dy * dy < 1e-6 && o) {
+      let tx = null, ty = null;
+      if (o.t === 'gather' && o.x != null) { tx = o.x + 0.5; ty = o.y + 0.5; }
+      else if (o.id != null) { const e = s.ents.get(o.id); if (e) { if (e.kind === 'u') { tx = e.x; ty = e.y; } else { tx = e.x + e.size / 2; ty = e.y + e.size / 2; } } }
+      if (tx != null && Math.hypot(tx - u.x, ty - u.y) < 3) { dx = tx - u.x; dy = ty - u.y; }
+    }
+    if (dx * dx + dy * dy > 1e-6) this.dirs.set(u.id, screenDir(dx, dy));
+    return this.dirs.get(u.id) || 's';
   }
   bldOverlay(b, p, sel, cx, top, bw) {
     const g = this.g;
