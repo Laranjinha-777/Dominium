@@ -11,6 +11,10 @@ import { nodeOf } from '../rts/sim.js';
 import { hash2 } from '../core/rng.js';
 import { resourceSprite, unitSprite, rtsBuildingSprite, pickVariant, spriteGroup, isoBlock, darkened, tinted, isExternal, unitDirSprite } from './sprites.js';
 
+// Tamanho padrão das unidades: a arte é desenhada com ~28 px de altura (como o aldeão)
+// e aparece na METADE do tamanho, igual às unidades provisórias (~14-16 px de altura).
+// No zoom 2 (o padrão) isso dá exatamente 1 pixel da tela por pixel da arte.
+const UNIT_SCALE = 0.5;
 const OBJ_UP = 10;          // objetos (minérios, rochas, flores) sobem 10 px: a base fica no meio do losango
 const MM_W = 256, MM_H = 168; // minimapa (losango)
 const DIRS = ['e', 'se', 's', 'sw', 'w', 'nw', 'n', 'ne'];
@@ -222,7 +226,7 @@ export class RTSRenderer {
       const moving = u.px != null && (u.x !== u.px || u.y !== u.py);
       // andando: tira de animação (10 quadros/s, cada unidade numa fase); parado: pose
       const art = (moving && unitDirSprite(u.type, race, dir, 'andar', s.time * 10 + u.id * 2.3)) || unitDirSprite(u.type, race, dir);
-      if (art) this.hits.push({ kind: 'u', id: u.id, cx, cy: cy - 13 * z, r: 10 * z, depth: ix + iy });
+      if (art) this.hits.push({ kind: 'u', id: u.id, cx, cy: cy - 7 * z, r: 7 * z, depth: ix + iy });
       else this.hits.push({ kind: 'u', id: u.id, cx, cy: cy - us * 0.45, r: us * 0.55, depth: ix + iy });
       u._art = art;
       objs.push([ix + iy, () => this.unit(s, u, cx, cy, us, sel, now)]);
@@ -304,9 +308,10 @@ export class RTSRenderer {
       g.save();
       g.translate(cx, cy - bob);
       if (art.flip) g.scale(-1, 1);
-      g.drawImage(art.img, art.sx, 0, art.fw, art.fw, -art.fw / 2 * z, -art.foot * z, art.fw * z, art.fw * z);
+      const k = z * UNIT_SCALE;
+      g.drawImage(art.img, art.sx, 0, art.fw, art.fw, -art.fw / 2 * k, -art.foot * k, art.fw * k, art.fw * k);
       g.restore();
-      us = 28 * z; // barras e marcas acima da cabeça
+      us = 16 * z; // barras e marcas acima da cabeça
     } else {
       const spr = unitSprite(u.type, p.color, p.race);
       g.save();
