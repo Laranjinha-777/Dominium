@@ -88,6 +88,22 @@ export function tinted(img, color) {
   }
   return d;
 }
+/** Contorno de 1 pixel da arte em volta da imagem (imagem 2 px maior, desenhar 1 px antes). */
+const outlineCache = new Map();
+export function outlined(img, color = '#ffffff') {
+  let m = outlineCache.get(color); if (!m) outlineCache.set(color, m = new WeakMap());
+  let d = m.get(img);
+  if (!d) {
+    const sil = tinted(img, color);
+    d = document.createElement('canvas'); d.width = img.width + 2; d.height = img.height + 2;
+    const g = d.getContext('2d');
+    for (const [x, y] of [[0, 1], [2, 1], [1, 0], [1, 2]]) g.drawImage(sil, x, y);
+    g.globalCompositeOperation = 'destination-out';
+    g.drawImage(img, 1, 1);
+    m.set(img, d);
+  }
+  return d;
+}
 export const isExternal = img => typeof HTMLImageElement !== 'undefined' && img instanceof HTMLImageElement;
 
 function canvas16(draw) {

@@ -5,16 +5,15 @@
 // (y 8..24 da imagem). O ponto (wx, wy) do mundo vai para a tela em
 //   sx = (wx - wy) * 16 * zoom,   sy = (wx + wy) * 8 * zoom
 // A simulação continua numa grade normal; só o desenho e o mouse são isométricos.
-import { TERRAINS } from '../core/data.js';
-import { BUILDINGS, NODES, RES_INFO } from '../rts/defs.js';
-import { nodeOf } from '../rts/sim.js';
+import { TERRAINS, RESOURCES } from '../core/data.js';
+import { BUILDINGS, NODES, RES_INFO, UNITS } from '../rts/defs.js';
+import { nodeOf, unitName } from '../rts/sim.js';
 import { hash2 } from '../core/rng.js';
-import { resourceSprite, unitSprite, rtsBuildingSprite, pickVariant, spriteGroup, isoBlock, darkened, tinted, isExternal, unitDirSprite } from './sprites.js';
+import { resourceSprite, unitSprite, rtsBuildingSprite, pickVariant, spriteGroup, isoBlock, darkened, tinted, isExternal, unitDirSprite, outlined } from './sprites.js';
 
-// Tamanho padrão das unidades: a arte é desenhada com ~28 px de altura (como o aldeão)
-// e aparece na METADE do tamanho, igual às unidades provisórias (~14-16 px de altura).
-// No zoom 2 (o padrão) isso dá exatamente 1 pixel da tela por pixel da arte.
-const UNIT_SCALE = 0.5;
+// Tamanho das unidades: a arte é desenhada com ~28 px de altura (como o aldeão).
+// 1 = tamanho cheio (padrão escolhido); 0.5 = metade, do tamanho das provisórias.
+const UNIT_SCALE = 1;
 const OBJ_UP = 10;          // objetos (minérios, rochas, flores) sobem 10 px: a base fica no meio do losango
 const MM_W = 256, MM_H = 168; // minimapa (losango)
 const DIRS = ['e', 'se', 's', 'sw', 'w', 'nw', 'n', 'ne'];
@@ -32,6 +31,9 @@ export class RTSRenderer {
     this.camTarget = null;
     this.hits = [];
     this.dirs = new Map(); // id da unidade -> direção que ela olha
+    this.fade = new Set(); // prédios meio transparentes neste quadro
+    this.hpPrev = new Map(); // vida no quadro anterior (para detectar ataques)
+    this.alerts = []; // alertas de ataque no minimapa
     this.resize();
   }
   get HW() { return 16 * this.cam.zoom; }
@@ -114,6 +116,9 @@ export class RTSRenderer {
     const objs = []; // [profundidade, desenhar]
     this.hits = [];
     this.lastPid = s.playerId;
+    this.ui = ui;
+    const hov = ui.hover && !ui.box ? ui.hover : null;
+    const gw = hov ? this.toWorld(hov.x, hov.y) : null; // ponto do chão sob o cursor
 
     // ---------------- terreno (por diagonais: de trás para a frente)
     const d0 = Math.floor(camy / HH) - 3, d1 = Math.ceil((camy + H) / HH) + 6;
@@ -139,9 +144,11 @@ export class RTSRenderer {
             img = farmSoil[Math.min(farmSoil.length - 1, k)];
           } else img = isoBlock(fb.built < 1 ? '#7a5a32' : '#9a8a3a');
           g.drawImage(L(img), ix, iy, T, T);
+          if (ui.grid) this.tileGrid(cx, cy);
           continue;
         }
         g.drawImage(L(this.terrainImg(s, t, i)), ix, iy, T, T);
+        if (ui.grid) this.tileGrid(cx, cy);
         // brilho animado na água
         if (t.t === 'agua' && sparkle && lit && hash2(x, y, 53) < 0.12) {
           const f = (Math.floor(performance.now() / 160) + Math.floor(hash2(x, y, 59) * 64)) % (sparkle.length * 3);
@@ -168,6 +175,11 @@ export class RTSRenderer {
           if (art) objs.push([depth, () => g.drawImage(L(art), ix, iy - OBJ_UP * z * 0.6, T, T)]);
         }
       }
+    }
+    // losango do tile sob o cursor (onde o clique vai cair)
+    if (gw && !ui.ghost) {
+      const tx = Math.floor(gw[0]), ty = Math.floor(gw[1]);
+      if (tx >= 0 && ty >= 0 && tx < s.w && ty < s.h && seen(ty * s.w + tx)) this.diamond(tx, ty, 1, 'rgba(255,255,255,0.07)', 'rgba(255,255,255,0.5)', 1);
     }
     // ruínas
     for (const f of s.fx) {
@@ -200,15 +212,16 @@ export class RTSRenderer {
       if (isExternal(img)) { w = n * 2 * HW; h = img.height * (w / img.width); }
       else { w = n * 2 * HW * 0.8; h = w; }
       const top = isExternal(img) ? by - h : by - n * HH * 0.45 - h;
-      this.hits.push({ kind: 'b', id: b.id, x0: ccx - w / 2, y0: top, x1: ccx + w / 2, y1: by, depth });
+      this.hits.push({ kind: 'b', id: b.id, x0: ccx - w / 2, y0: top, x1: ccx + w / 2, y1: by, depth, img, w, h, b });
       objs.push([depth, () => {
         const im = lit ? img : darkened(img);
+        const fa = this.fade.has(b.id) ? 0.4 : 1;
         if (b.built < 1) {
-          g.globalAlpha = 0.35 + b.built * 0.6; g.drawImage(im, ccx - w / 2, top, w, h); g.globalAlpha = 1;
+          g.globalAlpha = (0.35 + b.built * 0.6) * fa; g.drawImage(im, ccx - w / 2, top, w, h); g.globalAlpha = 1;
           // andaimes
           g.strokeStyle = '#8a6a3a'; g.lineWidth = Math.max(1, z);
           for (let k = 0; k <= 2; k++) { const xx = ccx - w / 2 + w * (0.15 + k * 0.35); g.beginPath(); g.moveTo(xx, by - n * HH); g.lineTo(xx, top + h * 0.25); g.stroke(); }
-        } else g.drawImage(im, ccx - w / 2, top, w, h);
+        } else { g.globalAlpha = fa; g.drawImage(im, ccx - w / 2, top, w, h); g.globalAlpha = 1; }
         this.bldOverlay(b, p, sel, ccx, top, w * 0.8);
       }]);
     }
@@ -226,8 +239,8 @@ export class RTSRenderer {
       const moving = u.px != null && (u.x !== u.px || u.y !== u.py);
       // andando: tira de animação (10 quadros/s, cada unidade numa fase); parado: pose
       const art = (moving && unitDirSprite(u.type, race, dir, 'andar', s.time * 10 + u.id * 2.3)) || unitDirSprite(u.type, race, dir);
-      if (art) this.hits.push({ kind: 'u', id: u.id, cx, cy: cy - 7 * z, r: 7 * z, depth: ix + iy });
-      else this.hits.push({ kind: 'u', id: u.id, cx, cy: cy - us * 0.45, r: us * 0.55, depth: ix + iy });
+      if (art) this.hits.push({ kind: 'u', id: u.id, cx, cy: cy - 15 * z * UNIT_SCALE, r: 13 * z * UNIT_SCALE, depth: ix + iy, u, fx: cx, fy: cy });
+      else this.hits.push({ kind: 'u', id: u.id, cx, cy: cy - us * 0.45, r: us * 0.55, depth: ix + iy, u, fx: cx, fy: cy });
       u._art = art;
       objs.push([ix + iy, () => this.unit(s, u, cx, cy, us, sel, now)]);
     }
@@ -244,9 +257,39 @@ export class RTSRenderer {
       }]);
     }
 
+    // ---------------- quem fica escondido atrás de um prédio
+    const bh = this.hits.filter(h => h.kind === 'b' && h.img);
+    const inRect = (h, x, y) => x > h.x0 && x < h.x1 && y > h.y0 && y < h.y1;
+    const onFoot = (b, x, y) => x >= b.x && y >= b.y && x <= b.x + b.size && y <= b.y + b.size;
+    this.fade = new Set();
+    const hidden = [];
+    for (const h of this.hits) {
+      if (h.kind !== 'u') continue;
+      const cover = bh.find(b => h.depth < b.depth && inRect(b, h.cx, h.cy));
+      if (!cover) continue;
+      hidden.push(h);
+      if (sel.has(h.id)) this.fade.add(cover.id); // sua seleção atrás de um prédio: ele fica transparente
+    }
+    // com unidades suas selecionadas, apontar para o chão atrás de um prédio deixa ele transparente
+    // (e a ordem vai para o chão); sem seleção, passar o mouse no prédio só o destaca
+    this.cursorFade = new Set();
+    const aiming = [...sel].some(id => { const e = s.ents.get(id); return e?.kind === 'u' && e.owner === s.playerId; });
+    if (gw && aiming) for (const b of bh)
+      if (inRect(b, hov.x, hov.y) && gw[0] + gw[1] < b.depth && !onFoot(b.b, gw[0], gw[1])) { this.fade.add(b.id); this.cursorFade.add(b.id); }
+
     // ---------------- tudo o que fica em pé, de trás para a frente
     objs.sort((p, q) => p[0] - q[0]);
     for (const o of objs) o[1]();
+
+    // silhuetas na cor do time de quem está atrás de prédio
+    for (const h of hidden) {
+      if (this.fade.has(bh.find(b => h.depth < b.depth && inRect(b, h.cx, h.cy))?.id)) continue;
+      g.globalAlpha = 0.55;
+      this.unitBody(s, h.u, h.fx, h.fy, us, s.players[h.u.owner].color);
+      g.globalAlpha = 1;
+    }
+    // destaque do que está sob o cursor
+    if (hov && !ui.ghost) this.hoverInfo(s, hov, gw, us, seen);
 
     // flechas (com arco)
     g.strokeStyle = '#e8e0c0'; g.lineWidth = Math.max(1, z * 0.8);
@@ -291,6 +334,7 @@ export class RTSRenderer {
       g.fillStyle = 'rgba(125,255,122,0.08)'; g.fillRect(Math.min(bx0, bx1), Math.min(by0, by1), Math.abs(bx1 - bx0), Math.abs(by1 - by0));
       g.strokeStyle = '#7dff7a'; g.lineWidth = 1; g.strokeRect(Math.min(bx0, bx1) + 0.5, Math.min(by0, by1) + 0.5, Math.abs(bx1 - bx0), Math.abs(by1 - by0));
     }
+    this.trackAttacks(s, ui);
     this.minimap(s, reveal);
   }
 
@@ -303,26 +347,137 @@ export class RTSRenderer {
     g.beginPath(); g.ellipse(cx, cy, us * 0.32, us * 0.16, 0, 0, 7); g.fill();
     if (sel.has(u.id)) { g.strokeStyle = u.owner === s.playerId ? '#7dff7a' : '#ff6a5a'; g.lineWidth = 2; g.beginPath(); g.ellipse(cx, cy, us * 0.4, us * 0.2, 0, 0, 7); g.stroke(); }
     else { g.strokeStyle = p.color; g.lineWidth = 1.5; g.beginPath(); g.ellipse(cx, cy, us * 0.32, us * 0.16, 0, 0, 7); g.stroke(); }
+    this.unitBody(s, u, cx, cy, us, null, bob);
+    if (u._art) us = 30 * z * UNIT_SCALE; // barras e marcas acima da cabeça
+    if (u.carry && u.carry.a > 0.5) { g.fillStyle = RES_INFO[u.carry.r].cor; g.fillRect(cx - us * 0.32 * u.face - z * 2, cy - us * 0.6, z * 4, z * 4); }
+    const alt = this.ui?.alt, mine = u.owner === s.playerId;
+    if (sel.has(u.id) || u.hp < u.maxhp || alt) this.bar(cx - us * 0.3, cy - us * 1.05, us * 0.6, u.hp / u.maxhp);
+    if (u.hitT && now - u.hitT < 0.15) { g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(cx - us * 0.3, cy - us * 0.85, us * 0.6, us * 0.8); }
+    // aldeão parado: "!" piscando; com Alt, ícone do que cada um está fazendo
+    if (mine && UNITS[u.type].villager && !u.order) {
+      if (Math.floor(performance.now() / 400) % 2 === 0 || alt) this.bang(cx, cy - us * 1.05 - 6 * z);
+    } else if (alt && mine) this.taskIcon(u, cx, cy - us * 1.05 - 5 * z);
+  }
+  /** Desenha só o corpo da unidade. tint: cor da silhueta, 'outline' = contorno branco. */
+  unitBody(s, u, cx, cy, us, tint = null, bob = 0) {
+    const g = this.g, z = this.cam.zoom, p = s.players[u.owner];
+    const map = img => tint === 'outline' ? outlined(img) : tint ? tinted(img, tint) : img;
+    const o = tint === 'outline' ? 1 : 0; // o contorno é 1 px maior de cada lado
     const art = u._art;
     if (art) { // sua arte: o pé (última linha com pixel) fica no ponto da unidade
+      const k = z * UNIT_SCALE;
       g.save();
       g.translate(cx, cy - bob);
       if (art.flip) g.scale(-1, 1);
-      const k = z * UNIT_SCALE;
-      g.drawImage(art.img, art.sx, 0, art.fw, art.fw, -art.fw / 2 * k, -art.foot * k, art.fw * k, art.fw * k);
+      g.drawImage(map(art.img), art.sx, 0, art.fw + 2 * o, art.fw + 2 * o, (-art.fw / 2 - o) * k, (-art.foot - o) * k, (art.fw + 2 * o) * k, (art.fw + 2 * o) * k);
       g.restore();
-      us = 16 * z; // barras e marcas acima da cabeça
     } else {
-      const spr = unitSprite(u.type, p.color, p.race);
+      const spr = unitSprite(u.type, p.color, p.race), k = us / spr.width;
       g.save();
       g.translate(cx, cy - us * 0.9 - bob);
       if (u.face < 0) g.scale(-1, 1);
-      g.drawImage(spr, -us / 2, 0, us, us);
+      const im = map(spr);
+      g.drawImage(im, (-spr.width / 2 - o) * k, -o * k, im.width * k, im.height * k);
       g.restore();
     }
-    if (u.carry && u.carry.a > 0.5) { g.fillStyle = RES_INFO[u.carry.r].cor; g.fillRect(cx - us * 0.32 * u.face - z * 2, cy - us * 0.6, z * 4, z * 4); }
-    if (sel.has(u.id) || u.hp < u.maxhp) this.bar(cx - us * 0.3, cy - us * 1.05, us * 0.6, u.hp / u.maxhp);
-    if (u.hitT && now - u.hitT < 0.15) { g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(cx - us * 0.3, cy - us * 0.85, us * 0.6, us * 0.8); }
+  }
+  /** "!" amarelo (aldeão sem nada para fazer) */
+  bang(x, y) {
+    const g = this.g, z = this.cam.zoom;
+    g.fillStyle = '#1a1208'; g.fillRect(x - 2 * z, y - 6 * z, 4 * z, 9 * z);
+    g.fillStyle = '#ffd04a'; g.fillRect(x - z, y - 5 * z, 2 * z, 4 * z); g.fillRect(x - z, y + 0.5 * z, 2 * z, 1.5 * z);
+  }
+  /** Ícone pequeno da tarefa (com Alt) */
+  taskIcon(u, x, y) {
+    const g = this.g, z = this.cam.zoom, o = u.order;
+    if (!o) return;
+    const r = 3 * z;
+    g.fillStyle = 'rgba(10,8,6,0.75)'; g.fillRect(x - r - z, y - r - z, 2 * r + 2 * z, 2 * r + 2 * z);
+    if (o.t === 'gather' || o.t === 'farm' || o.t === 'return') {
+      const res = o.t === 'farm' ? 'comida' : o.res || u.carry?.r;
+      g.fillStyle = RES_INFO[res]?.cor || '#ccc';
+      g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); g.fill();
+    } else if (o.t === 'build') { // martelo
+      g.fillStyle = '#9a6a3a'; g.fillRect(x - z * 0.5, y - r * 0.4, z, r * 1.4);
+      g.fillStyle = '#c8c8d0'; g.fillRect(x - r * 0.8, y - r, r * 1.6, r * 0.7);
+    } else if (o.t === 'attack' || o.t === 'amove') { // espada
+      g.strokeStyle = '#ff6a5a'; g.lineWidth = z;
+      g.beginPath(); g.moveTo(x - r, y + r); g.lineTo(x + r, y - r); g.moveTo(x - r * 0.9, y - r * 0.1); g.lineTo(x + r * 0.1, y + r * 0.9); g.stroke();
+    } else { // andando
+      g.fillStyle = '#e8e8e8';
+      g.beginPath(); g.moveTo(x + r, y); g.lineTo(x - r * 0.6, y - r * 0.8); g.lineTo(x - r * 0.6, y + r * 0.8); g.closePath(); g.fill();
+    }
+  }
+  /** Contorno + etiqueta do que está sob o cursor. */
+  hoverInfo(s, hov, gw, us, seen) {
+    const g = this.g;
+    let h = this.pick(hov.x, hov.y);
+    if (h?.kind === 'b' && this.cursorFade?.has(h.id)) h = null; // apontando para trás do prédio
+    let title = null, info = '';
+    const own = id => id === s.playerId ? '' : ' — ' + s.players[id].nome;
+    if (h?.kind === 'u') {
+      const u = h.u;
+      this.unitBody(s, u, h.fx, h.fy, us, 'outline');
+      this.unitBody(s, u, h.fx, h.fy, us);
+      title = unitName(s, u) + own(u.owner);
+      info = 'Vida ' + Math.ceil(u.hp) + '/' + u.maxhp;
+    } else if (h?.kind === 'b') {
+      const b = s.ents.get(h.id);
+      if (!b) return;
+      if (h.img) {
+        const sc = h.w / h.img.width, fa = this.fade.has(b.id) ? 0.4 : 1;
+        g.drawImage(outlined(h.img), h.x0 - sc, h.y0 - sc, h.w + 2 * sc, h.h + 2 * sc);
+        g.globalAlpha = fa * (b.built < 1 ? 0.35 + b.built * 0.6 : 1); g.drawImage(h.img, h.x0, h.y0, h.w, h.h); g.globalAlpha = 1;
+      }
+      this.diamond(b.x, b.y, b.size, null, 'rgba(255,255,255,0.8)', 1);
+      title = BUILDINGS[b.type].nome + own(b.owner);
+      info = b.built < 1 ? 'Construindo ' + Math.floor(b.built * 100) + '%' : b.type === 'fazenda' ? Math.floor(b.farmAmt) + ' de comida' : 'Vida ' + Math.ceil(b.hp) + '/' + b.maxhp;
+    } else {
+      // recurso: jazida (h.kind === 'res') ou tile sob o cursor (floresta, frutas, caça...)
+      const tx = h?.kind === 'res' ? h.x : Math.floor(gw[0]), ty = h?.kind === 'res' ? h.y : Math.floor(gw[1]);
+      if (tx < 0 || ty < 0 || tx >= s.w || ty >= s.h) return;
+      const t = s.tiles[ty * s.w + tx];
+      if (!t || !seen(ty * s.w + tx) || !(t.amt > 0) || !(t.t === 'floresta' || t.res)) return;
+      this.diamond(tx, ty, 1, 'rgba(255,255,255,0.1)', '#ffffff', 1);
+      title = t.t === 'floresta' ? 'Floresta' : RESOURCES[t.res]?.nome || NODES[t.res]?.nome || t.res;
+      const n = nodeOf(t);
+      info = Math.floor(t.amt) + ' de ' + (RES_INFO[n?.res]?.nome?.toLowerCase() || 'recurso');
+    }
+    if (!title) return;
+    // etiqueta perto do cursor
+    g.font = 'bold 12px sans-serif';
+    const tw = g.measureText(title).width;
+    g.font = '11px sans-serif';
+    const w = Math.max(tw, g.measureText(info).width) + 12;
+    let x = hov.x + 16, y = hov.y + 18;
+    if (x + w > this.c.width) x = hov.x - w - 8;
+    if (y + 34 > this.c.height) y = hov.y - 40;
+    g.fillStyle = 'rgba(20,14,8,0.88)'; g.fillRect(x, y, w, 34);
+    g.strokeStyle = '#6a5434'; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, w - 1, 33);
+    g.font = 'bold 12px sans-serif'; g.fillStyle = '#f0e0b8'; g.fillText(title, x + 6, y + 14);
+    g.font = '11px sans-serif'; g.fillStyle = '#c8b890'; g.fillText(info, x + 6, y + 28);
+  }
+  /** grade isométrica (tecla G) */
+  tileGrid(cx, cy) {
+    const g = this.g, z = this.cam.zoom;
+    g.strokeStyle = 'rgba(0,0,0,0.4)'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(cx, cy - 8 * z); g.lineTo(cx + 16 * z, cy); g.lineTo(cx, cy + 8 * z); g.lineTo(cx - 16 * z, cy); g.closePath(); g.stroke();
+  }
+  /** Vida das suas coisas caiu? Alerta no minimapa (no máximo 1 a cada 6 s por região). */
+  trackAttacks(s, ui) {
+    const now = performance.now(), next = new Map();
+    const check = (e, x, y) => {
+      const prev = this.hpPrev.get(e.id);
+      next.set(e.id, e.hp);
+      if (prev == null || e.hp >= prev - 0.01) return;
+      if (this.alerts.some(a => now - a.t < 6000 && Math.hypot(a.x - x, a.y - y) < 12)) return;
+      this.alerts.push({ x, y, t: now });
+      ui.onAlert?.(x, y);
+    };
+    for (const u of s.units) if (u.owner === s.playerId) check(u, u.x, u.y);
+    for (const b of s.buildings) if (b.owner === s.playerId && b.built >= 1) check(b, b.x + b.size / 2, b.y + b.size / 2);
+    this.hpPrev = next;
+    this.alerts = this.alerts.filter(a => now - a.t < 6000);
   }
   /** Para onde a unidade olha: para o alvo enquanto trabalha/luta, senão para onde anda. */
   facing(s, u) {
@@ -340,7 +495,7 @@ export class RTSRenderer {
   bldOverlay(b, p, sel, cx, top, bw) {
     const g = this.g;
     if (sel.has(b.id) && b.rally && b.owner === this.lastPid) { const [fx, fy] = this.toScreen(b.rally[0], b.rally[1]); this.flag(fx, fy, p.color); }
-    if (sel.has(b.id) || b.hp < b.maxhp || b.built < 1) this.bar(cx - bw / 2, top - 6, bw, b.built < 1 ? b.built : b.hp / b.maxhp, b.built < 1 ? '#e6b422' : null);
+    if (sel.has(b.id) || b.hp < b.maxhp || b.built < 1 || this.ui?.alt) this.bar(cx - bw / 2, top - 6, bw, b.built < 1 ? b.built : b.hp / b.maxhp, b.built < 1 ? '#e6b422' : null);
     if (b.queue.length && b.owner === this.lastPid) {
       const q = b.queue[0];
       g.fillStyle = '#5aa0e0'; g.fillRect(cx - bw / 2, top - 1, bw * Math.min(1, q.t / q.total), 3);
@@ -431,6 +586,13 @@ export class RTSRenderer {
       g.fillStyle = s.players[u.owner].color; g.fillRect(u.x - us / 2, u.y - us / 2, us, us);
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
+    // alertas de ataque: círculos vermelhos pulsando
+    const nowA = performance.now();
+    for (const al of this.alerts) {
+      const k = ((nowA - al.t) % 900) / 900, mx = ox + (al.x - al.y) * a, my = oy + (al.x + al.y) * a / 2;
+      g.strokeStyle = 'rgba(255,60,50,' + (1 - k) + ')'; g.lineWidth = 2;
+      g.beginPath(); g.arc(mx, my, 3 + k * 12, 0, 7); g.stroke();
+    }
     // a tela é um retângulo também no minimapa
     const W = this.c.width, H = this.c.height;
     const toMM = (sx, sy) => { const [wx, wy] = this.toWorld(sx, sy); return [ox + (wx - wy) * a, oy + (wx + wy) * a / 2]; };

@@ -21,6 +21,17 @@ const isTyping = () => ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeE
 let R: any = null;
 let acc = 0, last = 0, lastBump = 0;
 let reveal = false;
+let grid = false; // grade isométrica (G)
+let lastAlertToast = 0;
+let lastAlert: [number, number] | null = null;
+// alguém atacou suas coisas: aviso (no máximo um a cada 15 s); o minimapa pisca no lugar
+const onAlert = (x: number, y: number) => {
+  lastAlert = [x, y];
+  const now = performance.now();
+  if (now - lastAlertToast < 15000) return;
+  lastAlertToast = now;
+  toast('Você está sendo atacado! Aperte Backspace para ir até lá.');
+};
 let box: any = null;
 let busyQueue = false;
 let endShown = false;
@@ -69,7 +80,7 @@ function loop(now: number) {
   if (s.over && !endShown) { endShown = true; openModal('end'); }
   edgePan(dt);
   const ghost = st.placing && mouse.inMap ? ghostAt(st.placing) : null;
-  R.draw(s, { sel: new Set(st.sel), box, ghost, reveal, alpha: frozen ? 1 : acc / DT, markers });
+  R.draw(s, { sel: new Set(st.sel), box, ghost, reveal, alpha: frozen ? 1 : acc / DT, markers, hover: mouse.inMap ? { x: mouse.x, y: mouse.y } : null, alt: keys.has('alt'), grid, onAlert });
   if (now - lastBump > 150) { lastBump = now; pruneSel(); bump(); }
   requestAnimationFrame(loop);
 }
@@ -123,7 +134,8 @@ function entityAt(sx: number, sy: number): Ent | null {
 function orderPoint(sx: number, sy: number): [number, number] {
   const s = getS(), h = R.pick(sx, sy);
   if (h?.kind === 'res') return [h.x + 0.5, h.y + 0.5];
-  if (h) { const e = s.ents.get(h.id); if (e) return e.kind === 'u' ? [e.x, e.y] : center(e) as [number, number]; }
+  // prédio transparente = o cursor aponta para o chão atrás dele: a ordem vai para o chão
+  if (h && !(h.kind === 'b' && R.cursorFade?.has(h.id))) { const e = s.ents.get(h.id); if (e) return e.kind === 'u' ? [e.x, e.y] : center(e) as [number, number]; }
   return R.toWorld(sx, sy);
 }
 const onScreen = (u: Ent, x0 = 0, y0 = 0, x1 = window.innerWidth, y1 = window.innerHeight) => {
@@ -338,6 +350,7 @@ function bindInput(cv: HTMLCanvasElement, minimap: HTMLCanvasElement) {
     if (isTyping()) return;
     const k = e.key.toLowerCase();
     keys.add(k);
+    if (k === 'alt') e.preventDefault(); // Alt mostra vidas e tarefas (sem abrir o menu do navegador)
     if (sceneOpen() || modalOpen()) return;
     if (/^[0-9]$/.test(k)) { // grupos de controle
       if (e.ctrlKey) { groups[k] = useUI.getState().sel.slice(); toast(`Grupo ${k} definido.`); e.preventDefault(); return; }
@@ -357,6 +370,8 @@ function bindInput(cv: HTMLCanvasElement, minimap: HTMLCanvasElement) {
     if (k === 'h') { selectTC(); return; }
     if (k === 'delete') { deleteSel(); return; }
     if (k === 'f9') { reveal = !reveal; return; }
+    if (k === 'g') { grid = !grid; toast(grid ? 'Grade ligada (G)' : 'Grade desligada (G)'); return; }
+    if (k === 'backspace') { if (lastAlert) R.panTo(lastAlert[0], lastAlert[1]); e.preventDefault(); return; }
     if (k === ' ') { focusSel(); e.preventDefault(); return; }
     // atalhos do painel de comandos (letras mostradas em cada botão)
     const btn = document.querySelector(`.cmd[data-key="${k}"]:not(:disabled)`) as HTMLButtonElement | null;

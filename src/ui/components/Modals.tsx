@@ -108,7 +108,7 @@ function HelpModal({ close }: { close: () => void }) {
         <p className="small">Os prédios que você escolhe (templos, bibliotecas, ferrarias, altares...) e as decisões dos <b>eventos</b> empurram a ideologia. Na Chefatura ela vira uma facção, que dá bônus e libera uma <b>unidade de elite</b> na Fortaleza.</p>
       </div>
     </div>
-    <p className="muted"><kbd>P</kbd> pausa · <kbd>+</kbd>/<kbd>-</kbd> velocidade · <kbd>H</kbd> Centro da Vila · <kbd>.</kbd> aldeão parado · <kbd>Espaço</kbd> centraliza a seleção · <kbd>Del</kbd> dispensa · bordas da tela/setas/botão do meio movem a câmera.</p>
+    <p className="muted"><kbd>P</kbd> pausa · <kbd>+</kbd>/<kbd>-</kbd> velocidade · <kbd>H</kbd> Centro da Vila · <kbd>.</kbd> aldeão parado · <kbd>Espaço</kbd> centraliza a seleção · <kbd>Del</kbd> dispensa · <kbd>Alt</kbd> (segurar) mostra vidas e tarefas · <kbd>G</kbd> grade · <kbd>Backspace</kbd> vai até o último ataque · bordas da tela/setas/botão do meio movem a câmera.</p>
   </Window>;
 }
 

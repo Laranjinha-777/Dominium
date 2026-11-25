@@ -65,6 +65,8 @@ node tools/rts-sim.mjs 30 minha-semente 3 medio
 | Pausa / velocidade | `P` / `+` `-` (1x, 2x, 3x) |
 | Câmera | bordas da tela, setas, botão do meio, roda = zoom, clique no minimapa |
 | Centralizar seleção / dispensar | `Espaço` / `Del` |
+| Ver vidas e tarefas de todos | segurar `Alt` |
+| Grade dos tiles / ir até o último ataque | `G` / `Backspace` |
 | Revelar mapa (debug) | `F9` |
 
 O painel **Objetivos** (canto superior esquerdo) sempre mostra o próximo passo.
