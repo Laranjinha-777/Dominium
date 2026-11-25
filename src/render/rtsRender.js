@@ -9,7 +9,7 @@ import { TERRAINS, RESOURCES } from '../core/data.js';
 import { BUILDINGS, NODES, RES_INFO, UNITS } from '../rts/defs.js';
 import { nodeOf, unitName } from '../rts/sim.js';
 import { hash2 } from '../core/rng.js';
-import { resourceSprite, unitSprite, rtsBuildingSprite, pickVariant, spriteGroup, isoBlock, darkened, tinted, isExternal, unitDirSprite, outlined } from './sprites.js';
+import { resourceSprite, unitSprite, rtsBuildingSprite, pickVariant, spriteGroup, isoBlock, darkened, tinted, isExternal, unitDirSprite, outlined, teamColored } from './sprites.js';
 
 // Tamanho das unidades: a arte é desenhada com ~28 px de altura (como o aldeão).
 // 1 = tamanho cheio (padrão escolhido); 0.5 = metade, do tamanho das provisórias.
@@ -239,6 +239,7 @@ export class RTSRenderer {
       const moving = u.px != null && (u.x !== u.px || u.y !== u.py);
       // andando: tira de animação (10 quadros/s, cada unidade numa fase); parado: pose
       const art = (moving && unitDirSprite(u.type, race, dir, 'andar', s.time * 10 + u.id * 2.3)) || unitDirSprite(u.type, race, dir);
+      if (art) art.img = teamColored(art.img, s.players[u.owner].color); // magenta -> cor do povo
       if (art) this.hits.push({ kind: 'u', id: u.id, cx, cy: cy - 15 * z * UNIT_SCALE, r: 13 * z * UNIT_SCALE, depth: ix + iy, u, fx: cx, fy: cy });
       else this.hits.push({ kind: 'u', id: u.id, cx, cy: cy - us * 0.45, r: us * 0.55, depth: ix + iy, u, fx: cx, fy: cy });
       u._art = art;

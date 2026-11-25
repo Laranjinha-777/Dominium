@@ -407,12 +407,51 @@ export function unitDirSprite(type, race, dir, anim = null, t = 0) {
   }
   return null;
 }
+// ------------------------------------------------------------ cor do time
+// Na sua arte, as partes em magenta viram a cor do dono:
+//   #FF80FF luz · #FF00FF base · #B000B0 sombra · #600060 sombra funda
+const TEAM_TONES = [[0xff, 0x80, 0xff, 0.45], [0xff, 0x00, 0xff, 0], [0xb0, 0x00, 0xb0, -0.3], [0x60, 0x00, 0x60, -0.6]];
+const teamCache = new Map();
+function rgbOf(str) { const m = str.match(/[0-9]+/g); return m ? m.map(Number) : [0, 0, 0]; }
+/** Cópia da imagem com o magenta trocado pelos tons da cor do jogador (guardada em cache). */
+export function teamColored(img, color) {
+  if (!color) return img;
+  let m = teamCache.get(color); if (!m) teamCache.set(color, m = new WeakMap());
+  let d = m.get(img);
+  if (!d) {
+    d = document.createElement('canvas'); d.width = img.width; d.height = img.height;
+    const g = d.getContext('2d');
+    g.drawImage(img, 0, 0);
+    try {
+      const data = g.getImageData(0, 0, d.width, d.height), px = data.data;
+      const tones = TEAM_TONES.map(([r, gg, b, f]) => [r, gg, b, rgbOf(shade(color, f))]);
+      let changed = false;
+      for (let i = 0; i < px.length; i += 4) {
+        if (!px[i + 3] || px[i] < 80 || px[i + 1] > px[i] - 60) continue; // magenta: muito vermelho/azul, pouco verde
+        for (const [r, gg, b, to] of tones) {
+          if (Math.abs(px[i] - r) + Math.abs(px[i + 1] - gg) + Math.abs(px[i + 2] - b) <= 24) { px[i] = to[0]; px[i + 1] = to[1]; px[i + 2] = to[2]; changed = true; break; }
+        }
+      }
+      if (changed) g.putImageData(data, 0, 0); else d = img; // sem magenta: usa a original
+    } catch { d = img; }
+    m.set(img, d);
+  }
+  return d;
+}
 export function unitSprite(type, color, race) {
+  const img = unitSpriteRaw(type, color, race);
+  return isExternal(img) ? teamColored(img, color) : img;
+}
+function unitSpriteRaw(type, color, race) {
   return getAny([`unit_${race}_${type}`, `unit_${type}`, `unit_${race}_${type}_s`, `unit_${type}_s`, `p_unit_${type}_${color}_${race}`], () => canvas16(px => drawUnit(px, type, color, race)));
 }
 // ------------------------------------------------------------ prédios do RTS (16 px por tile)
 const BLD_SIZE = { centro: 3, quartel: 3, arquearia: 3, estabulo: 3, mercado: 3, oficina: 3, fortaleza: 4, torre: 1 };
 export function rtsBuildingSprite(type, color, age, race) {
+  const img = rtsBuildingRaw(type, color, age, race);
+  return isExternal(img) ? teamColored(img, color) : img;
+}
+function rtsBuildingRaw(type, color, age, race) {
   return getAny(['bld_' + race + '_' + type, 'bld_' + type, 'p_bld_' + type + '_' + color + '_' + Math.min(age, 2)], () => {
     const size = BLD_SIZE[type] || 2;
     const W = 16 * size;
