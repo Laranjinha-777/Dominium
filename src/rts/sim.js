@@ -430,17 +430,23 @@ function nearestDrop(s, u, res) {
   }
   return best;
 }
-export function nearestNode(s, x, y, res, r = 8) {
+export function nearestNode(s, x, y, res, r = 8, skip = null) {
   let best = null, bd = Infinity;
   const x0 = Math.floor(x), y0 = Math.floor(y);
   for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
     const t = tileAt(s, x0 + dx, y0 + dy);
     const N = nodeOf(t);
-    if (!N || (res && N.res !== res)) continue;
+    if (!N || (res && N.res !== res) || t === skip || t.noReach > s.time) continue;
+    // só recursos com um lado livre (árvore no meio da mata fechada não dá para alcançar)
+    if (!reachableSide(s, t.x, t.y)) continue;
     const d = dx * dx + dy * dy;
     if (d < bd) { bd = d; best = t; }
   }
   return best;
+}
+function reachableSide(s, x, y) {
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) if (walkable(s, x + dx, y + dy)) return true;
+  return false;
 }
 function deplete(s, t) {
   if (t.t === 'floresta') { t.t = 'planicie'; t.res = null; }
@@ -514,7 +520,17 @@ function unitUpdate(s, u, dt) {
         u.working = N.res;
         if (N.caos) for (const k of CHAOS_KEYS) gainAxes(p, k, amt * 0.004);
         if (t.amt <= 0) deplete(s, t);
-      } else moveToward(s, u, dt, { x: t.x, y: t.y }, t.x + 0.5, t.y + 0.5);
+      } else {
+        moveToward(s, u, dt, { x: t.x, y: t.y }, t.x + 0.5, t.y + 0.5);
+        // parado há 3 s sem chegar (recurso cercado): procura outro do mesmo tipo
+        if (o.lp && Math.hypot(u.x - o.lp[0], u.y - o.lp[1]) < 0.02) o.wait = (o.wait || 0) + dt; else { o.wait = 0; o.lp = [u.x, u.y]; }
+        if (o.wait > 3) {
+          t.noReach = s.time + 90; // ninguém consegue chegar aqui por um tempo: os outros também evitam
+          const nt = nearestNode(s, u.x, u.y, N.res, 10, t);
+          if (nt) { u.order = { t: 'gather', x: nt.x, y: nt.y, res: o.res }; u.path = null; u.pathTo = null; }
+          else { u.order = u.carry ? { t: 'return', resume: null } : null; if (!u.order) idleAlert(s, u); }
+        }
+      }
       break;
     }
     case 'farm': {

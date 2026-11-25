@@ -35,7 +35,6 @@ function tryGenerate(rng, w, h, nCivs, minDist) {
     const m = mN(x / 7 + 100, y / 7 + 100, 3);
     let t;
     if (e < waterT) t = 'agua';
-    else if (e >= mountT) t = 'montanha';
     else if (e >= hillT) t = 'colina';
     else if (m < 0.36) t = 'deserto';
     else if (m > 0.62 && e < waterT + 0.05) t = 'pantano';
@@ -95,12 +94,14 @@ function tryGenerate(rng, w, h, nCivs, minDist) {
   for (const [sx, sy] of starts) tiles[sy * w + sx].t = 'planicie';
 
   placeResources(rng, tiles, w, h, starts);
+  placeQuarries(rng, tiles, w, h, starts, comp, best, elev, mountT);
   return { tiles, starts };
 }
 
 function placeResources(rng, tiles, w, h, starts) {
   const ids = tier => Object.keys(RESOURCES).filter(k => RESOURCES[k].tier === tier);
-  const base = ids('base'), adv = ids('avancado'), end = ids('endgame');
+  // pedra só nasce em pedreiras (placeQuarries) e perto do início, nunca solta pelo mapa
+  const base = ids('base').filter(id => id !== 'pedra'), adv = ids('avancado'), end = ids('endgame');
   const fits = (id, t) => RESOURCES[id].terrenos.includes(t.t);
   const tryPlace = (t, pool) => {
     if (t.res) return false;
@@ -124,7 +125,7 @@ function placeResources(rng, tiles, w, h, starts) {
     let food = 0, prod = 0, extra = rng.chance(0.5) ? 0 : 1;
     for (const t of sh) {
       if (food < 2 && tryPlace(t, ['trigo', 'caca', 'peixe'])) { food++; continue; }
-      if (prod < 1 && tryPlace(t, ['madeira', 'pedra'])) { prod++; continue; }
+      if (prod < 1 && tryPlace(t, ['madeira'])) { prod++; continue; }
       if (extra < 1 && tryPlace(t, adv)) { extra++; continue; }
     }
   }
@@ -153,5 +154,37 @@ function placeResources(rng, tiles, w, h, starts) {
       if (d > bestD) { bestD = d; bestT = t; }
     }
     if (bestT) bestT.res = id;
+  }
+}
+
+// Pedreiras: poucas regiões com muitas pedras juntas, nos pontos mais altos do terreno
+// (onde antes ficavam as montanhas). O chão da região é marcado (t.quarry) para o
+// desenho usar o piso de pedra.
+function placeQuarries(rng, tiles, w, h, starts, comp, best, elev, highT) {
+  const want = Math.max(2, Math.round((w * h) / 2200));
+  const farFromStarts = t => starts.every(([sx, sy]) => Math.hypot(sx - t.x, sy - t.y) >= 12);
+  const ok = (t, i) => comp[i] === best && TERRAINS[t.t].passavel && t.x > 3 && t.y > 3 && t.x < w - 4 && t.y < h - 4 && farFromStarts(t);
+  let cands = tiles.map((t, i) => [t, i]).filter(([t, i]) => ok(t, i) && elev[i] >= highT);
+  if (cands.length < want * 3) cands = tiles.map((t, i) => [t, i]).filter(([t, i]) => ok(t, i) && t.t === 'colina');
+  if (cands.length < want) cands = tiles.map((t, i) => [t, i]).filter(([t, i]) => ok(t, i));
+  cands = rng.shuffle(cands);
+  const centers = [];
+  for (const [t] of cands) {
+    if (centers.length >= want) break;
+    if (centers.some(c => Math.hypot(c.x - t.x, c.y - t.y) < 16)) continue;
+    centers.push(t);
+  }
+  for (const c of centers) {
+    const r = 2.6 + rng.next() * 0.8;
+    for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+      const x = c.x + dx, y = c.y + dy;
+      if (x < 0 || y < 0 || x >= w || y >= h) continue;
+      const t = tiles[y * w + x], d = Math.hypot(dx, dy);
+      if (d > r || !TERRAINS[t.t].passavel) continue;
+      if (t.t === 'floresta' || t.t === 'pantano') t.t = 'colina';
+      t.quarry = true;
+      // mais pedras no meio, mais espaçadas na beira (sobra caminho entre elas)
+      if (!t.res && rng.next() < 0.75 - (d / r) * 0.45) t.res = 'pedra';
+    }
   }
 }

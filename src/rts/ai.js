@@ -6,7 +6,7 @@
 import { RACES } from '../core/data.js';
 import { UNITS, BUILDINGS, TECHS, AGES } from './defs.js';
 import {
-  DT, tileAt, nodeOf, nearestNode, canAfford, cmdTrain, cmdResearch, cmdBuild, cmdMove, cmdAttack, cmdBuildHelp, canPlace,
+  DT, tileAt, nodeOf, nearestNode, canAfford, cmdTrain, cmdResearch, cmdBuild, cmdMove, cmdAttack, cmdBuildHelp, canPlace, cmdDelete,
   availableBuildings, hasBuilt, techAvailable, techCost, unitCost, isEnemy, edgeDist, center, armyPower, aiAcceptsTruce,
   aiAcceptsPact, makeTruce, declareWar, buildReqMissing,
 } from './sim.js';
@@ -35,10 +35,21 @@ const share = age => (age === 0 ? { comida: 0.55, madeira: 0.38, ouro: 0.04, ped
 function economy(s, p, vills, blds, tc) {
   const want = Math.min(60, 20 + p.age * 8);
   // aldeões
-  if (vills.length < want && tc.queue.filter(q => q.id === 'aldeao').length < 2) cmdTrain(s, tc, 'aldeao');
+  // (sem fila de aldeão com a população cheia: ela travaria o avanço de idade atrás dela)
+  if (vills.length < want && p.pop < p.popCap && tc.queue.filter(q => q.id === 'aldeao').length < 2) cmdTrain(s, tc, 'aldeao');
   // casas antes de travar
   const building = blds.filter(b => b.built < 1);
   const housesUp = building.filter(b => b.type === 'casa').length;
+  // obra abandonada (o construtor foi coletar outra coisa): manda o aldeão mais perto terminar
+  const seen = p.ai.sites || (p.ai.sites = {});
+  for (const b of building) {
+    // fundação que não sai do 0% em 45 s (lugar que ninguém alcança): desiste e devolve os recursos
+    if (b.built < 0.02) { seen[b.id] ??= s.time; if (s.time - seen[b.id] > 45) { cmdDelete(s, b); delete seen[b.id]; continue; } } else delete seen[b.id];
+    if (vills.some(v => v.order?.t === 'build' && v.order.id === b.id)) continue;
+    const free = vills.filter(v => v.order?.t !== 'build');
+    const v = free.sort((a, c) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2 - ((c.x - b.x) ** 2 + (c.y - b.y) ** 2))[0];
+    if (v) cmdBuildHelp(s, [v], b);
+  }
   if (p.popCap < 200 && p.popCap - p.pop <= 3 + p.age * 2 && housesUp < 1 + (p.pop > 40 ? 1 : 0)) tryBuild(s, p, 'casa', vills, tc, 3, 12);
   // depósitos perto de quem coleta longe
   for (const [res, type] of [['madeira', 'serraria'], ['ouro', 'mineracao'], ['pedra', 'mineracao'], ['ferro', 'mineracao']]) {

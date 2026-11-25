@@ -86,6 +86,7 @@ export class RTSRenderer {
   }
   terrainImg(s, t, i) {
     const x = t.x, y = t.y, P = (name, fb) => pickVariant(name, x, y) || fb;
+    if (t.quarry && t.t !== 'agua') return P('terrain_pedra', isoBlock('#8a8a84')); // chão de pedreira
     switch (t.t) {
       case 'planicie': return P('terrain_planicie', isoBlock(TERRAINS.planicie.cor));
       case 'floresta': return P('terrain_floresta', isoBlock(TERRAINS.floresta.cor));
