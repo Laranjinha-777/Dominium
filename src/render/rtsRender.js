@@ -14,6 +14,10 @@ import { resourceSprite, unitSprite, rtsBuildingSprite, pickVariant, spriteGroup
 // Tamanho das unidades: a arte é desenhada com ~28 px de altura (como o aldeão).
 // 1 = tamanho cheio (padrão escolhido); 0.5 = metade, do tamanho das provisórias.
 const UNIT_SCALE = 1;
+// morte das unidades: a tira 'morrer' toca a 12 quadros/s, o corpo fica no chão até BODY_STAYS s
+// e some com a tira 'sumir' em BODY_FADE s. A sombra dessas tiras desce DEATH_SHADOW px abaixo
+// dos pés, então o pé de verdade fica essa quantidade acima da última linha da tira.
+const DEATH_FPS = 12, BODY_STAYS = 8, BODY_FADE = 0.6, DEATH_SHADOW = 2;
 // animação de cada trabalho (nome da pasta em unidades/<unidade>/)
 // ferramenta que fica na mão depois de cada trabalho (pasta andar_<ferramenta>, se existir)
 const TOOL_OF = { pedra: 'picareta', ouro: 'picareta', ferro: 'picareta', madeira: null };
@@ -38,6 +42,7 @@ export class RTSRenderer {
     this.camTarget = null;
     this.hits = [];
     this.dirs = new Map(); // id da unidade -> direção que ela olha
+    this.deathDir = new WeakMap(); // efeito de morte -> direção que a unidade olhava ao morrer
     this.fade = new Set(); // prédios meio transparentes neste quadro
     this.fadeTrees = new Set(); // árvores (índice do tile) meio transparentes
     this.fadeA = new Map(); // opacidade atual de cada prédio/árvore (vai suavemente até 40%)
@@ -275,11 +280,30 @@ export class RTSRenderer {
         objs.push([f.x + f.y, () => this.carcass(s, { ...f, t: -999 }, now, f.t)]);
       }
     }
-    // corpos que somem
+    // corpos: com arte de morte (unidades/<tipo>/morrer) a unidade cai na direção em que olhava,
+    // o corpo fica no chão um tempo e depois some (tira 'sumir'); sem arte, o efeito antigo
     for (const f of s.fx) {
-      if (f.kind !== 'morte' || now - f.t > 1.5) continue;
+      if (f.kind !== 'morte') continue;
       if (!visible(Math.floor(f.y) * s.w + Math.floor(f.x))) continue;
-      const p = s.players[f.owner], [cx, cy] = this.toScreen(f.x, f.y);
+      const p = s.players[f.owner], e = now - f.t;
+      let dir = this.deathDir.get(f);
+      if (!dir) { dir = (f.id != null && this.dirs.get(f.id)) || 's'; this.deathDir.set(f, dir); }
+      const die = unitDirSprite(f.type, p.race, dir, 'morrer', 0);
+      if (die) {
+        const n = Math.floor(die.img.width / die.fw), end = Math.max(n / DEATH_FPS, BODY_STAYS);
+        if (e > end + BODY_FADE) continue;
+        let art = die, frame = Math.min(n - 1, Math.floor(e * DEATH_FPS)), alpha = 1;
+        if (e > end) {
+          const gone = unitDirSprite(f.type, p.race, dir, 'sumir', 0);
+          if (gone) { art = gone; frame = Math.floor((e - end) / BODY_FADE * Math.floor(gone.img.width / gone.fw)); }
+          else { frame = n - 1; alpha = 1 - (e - end) / BODY_FADE; }
+        }
+        const [cx, cy] = this.toScreen(f.x, f.y);
+        objs.push([f.x + f.y - 0.01, () => this.deathFrame(art, frame, cx, cy, p.color, alpha)]);
+        continue;
+      }
+      if (e > 1.5) continue;
+      const [cx, cy] = this.toScreen(f.x, f.y);
       objs.push([f.x + f.y - 0.01, () => {
         g.globalAlpha = 1 - (now - f.t) / 1.5;
         g.save(); g.translate(cx, cy - us * 0.2); g.rotate(1.4);
@@ -579,6 +603,16 @@ export class RTSRenderer {
     const a = Math.abs(want - cur) < 0.02 ? want : cur + (want - cur) * 0.25;
     if (a === 1) this.fadeA.delete(key); else this.fadeA.set(key, a);
     return a;
+  }
+  /** Um quadro da morte de uma unidade (tira 'morrer' ou 'sumir'), com a cor do dono. */
+  deathFrame(art, frame, cx, cy, color, alpha = 1) {
+    const g = this.g, k = this.cam.zoom * UNIT_SCALE, n = Math.floor(art.img.width / art.fw);
+    if (frame >= n || alpha <= 0) return;
+    g.save(); g.translate(cx, cy); if (art.flip) g.scale(-1, 1);
+    g.globalAlpha = Math.min(1, alpha);
+    g.drawImage(teamColored(art.img, color), Math.max(0, frame) * art.fw, 0, art.fw, art.fw,
+      -art.fw / 2 * k, -(art.foot - DEATH_SHADOW) * k, art.fw * k, art.fw * k);
+    g.restore(); g.globalAlpha = 1;
   }
   /** Animal morto: toca a animação de morte e fica no último quadro (é a carne no chão). */
   carcass(s, c, now, fadeFrom = null) {

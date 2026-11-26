@@ -803,7 +803,7 @@ function hit(s, tg, dmg, by, attacker = null) {
         if (v.order.back && v.order.back.res !== 'comida') continue; // estava fazendo outra coisa: volta para ela
         v.order = { t: 'gather', x: t.x, y: t.y, res: 'comida' }; v.path = null;
       }
-    } else if (tg.kind === 'u') s.fx.push({ kind: 'morte', x: tg.x, y: tg.y, t: s.time, owner: tg.owner, type: tg.type });
+    } else if (tg.kind === 'u') s.fx.push({ kind: 'morte', x: tg.x, y: tg.y, t: s.time, owner: tg.owner, type: tg.type, id: tg.id });
     kill(s, tg, by);
   }
 }
