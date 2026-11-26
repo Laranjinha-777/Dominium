@@ -37,8 +37,10 @@ node tools/rts-sim.mjs 30 minha-semente 3 medio
 - **Caça:** cervos fogem quando alguém chega perto, mas cansam logo; mate com aldeões e eles já
   pegam a carne. **Lobos** andam em bando: um sozinho é fraco, mas um bando mata aldeões isolados
   — vá em grupo ou com soldados. Lobo morto também dá carne.
-- **Árvores:** o aldeão corta, a árvore cai e fica um **tronco** (mais madeira). Tirando o tronco,
-  o chão fica limpo e dá para construir ali.
+- **Árvores:** são obstáculos — ninguém atravessa a floresta, é preciso contornar ou abrir caminho.
+  O aldeão corta, a árvore cai e fica um **tronco** (mais madeira). Tirando o tronco, o chão fica
+  limpo e dá para passar e construir ali. O mapa sempre deixa trilhas entre as vilas.
+- Quem passa atrás de um prédio ou de uma árvore deixa o que está na frente **40% opaco**.
 - **Pedreiras:** regiões raras com muitas pedras juntas.
 - **Idades** (Tribal → Chefatura → Reino → Império → Metrópole): avance no Centro da Vila.
 - **Pesquisas** nos prédios: machados, picaretas, arado, forja, armaduras, flechas, veteranos...

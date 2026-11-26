@@ -10,7 +10,8 @@ export function rebuildPass(s) {
 }
 export function updatePass(s, i) {
   const t = s.tiles[i];
-  s.pass[i] = TERRAINS[t.t].passavel && (t.bld === -1 || s.ents.get(t.bld)?.walk) ? 1 : 0;
+  // floresta é obstáculo: ninguém atravessa árvores (nem troncos caídos) — é preciso cortar
+  s.pass[i] = TERRAINS[t.t].passavel && t.t !== 'floresta' && (t.bld === -1 || s.ents.get(t.bld)?.walk) ? 1 : 0;
 }
 export function walkable(s, x, y) {
   if (x < 0 || y < 0 || x >= s.w || y >= s.h) return false;

@@ -362,7 +362,7 @@ function wildlife(s, p, vills, army, tc) {
 function clearLand(s, p, vills, ax, ay, r) {
   const ai = p.ai;
   if ((ai.clearT || 0) > s.time) return;
-  ai.clearT = s.time + 20;
+  ai.clearT = s.time + 8;
   let best = null, bd = Infinity;
   for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
     const t = tileAt(s, ax + dx, ay + dy);
@@ -371,7 +371,8 @@ function clearLand(s, p, vills, ax, ay, r) {
     if (d < bd) { bd = d; best = t; }
   }
   if (!best) return;
-  const v = vills.filter(u => u.order?.t !== 'build' && u.order?.t !== 'attack' && !u.carry)
-    .sort((a, b) => Math.hypot(a.x - best.x, a.y - best.y) - Math.hypot(b.x - best.x, b.y - best.y))[0];
-  if (v) { v.order = { t: 'gather', x: best.x, y: best.y, res: 'madeira' }; v.path = null; }
+  // dois aldeões por vez (um corta, o outro já tira o tronco da vizinha)
+  const crew = vills.filter(u => u.order?.t !== 'build' && u.order?.t !== 'attack' && !(u.order?.t === 'gather' && u.order.res === 'madeira' && Math.hypot(u.order.x - ax, u.order.y - ay) <= r))
+    .sort((a, b) => Math.hypot(a.x - best.x, a.y - best.y) - Math.hypot(b.x - best.x, b.y - best.y)).slice(0, 2);
+  for (const v of crew) { v.order = { t: 'gather', x: best.x, y: best.y, res: 'madeira' }; v.path = null; }
 }

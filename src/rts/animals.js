@@ -21,7 +21,7 @@ export function makeGaia() {
 
 const okTile = (s, x, y) => {
   const t = x >= 0 && y >= 0 && x < s.w && y < s.h ? s.tiles[y * s.w + x] : null;
-  return t && TERRAINS[t.t].passavel && t.bld === -1 && !(t.res && t.amt > 0) ? t : null;
+  return t && TERRAINS[t.t].passavel && s.pass[y * s.w + x] && t.bld === -1 && !(t.res && t.amt > 0) ? t : null;
 };
 const nearStart = (s, x, y, r) => s.players.some(p => p.start && Math.hypot(p.start[0] - x, p.start[1] - y) < r);
 
@@ -43,8 +43,10 @@ export function spawnWildlife(s, spawnUnit) {
     if (t.res !== 'caca') continue;
     t.res = null; t.amt = 0;
     if (!nearStart(s, t.x, t.y, 16) && s.rng.next() > 0.35) continue;
-    const u = spawnUnit(s, GAIA, 'cervo', t.x + 0.5, t.y + 0.5);
-    u.home = [t.x + 0.5, t.y + 0.5];
+    const p = s.pass[t.y * s.w + t.x] ? [t.x + 0.5, t.y + 0.5] : freePoint(s, t.x + 0.5, t.y + 0.5);
+    if (!p) continue;
+    const u = spawnUnit(s, GAIA, 'cervo', p[0], p[1]);
+    u.home = p;
     u.wander = s.rng.range(2, 10);
   }
   // lobos

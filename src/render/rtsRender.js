@@ -15,6 +15,8 @@ import { resourceSprite, unitSprite, rtsBuildingSprite, pickVariant, spriteGroup
 // 1 = tamanho cheio (padrão escolhido); 0.5 = metade, do tamanho das provisórias.
 const UNIT_SCALE = 1;
 const TREE_AX = 36, TREE_AY = 55; // base do tronco dentro do quadro 64x64 da árvore
+// tamanho das árvores (1 = tamanho da arte): 2 = imponentes (no zoom padrão, 4 px de tela por pixel)
+const TREE_SCALE = 2;
 const OBJ_UP = 10;          // objetos (minérios, rochas, flores) sobem 10 px: a base fica no meio do losango
 const MM_W = 256, MM_H = 168; // minimapa (losango)
 const DIRS = ['e', 'se', 's', 'sw', 'w', 'nw', 'n', 'ne'];
@@ -33,6 +35,8 @@ export class RTSRenderer {
     this.hits = [];
     this.dirs = new Map(); // id da unidade -> direção que ela olha
     this.fade = new Set(); // prédios meio transparentes neste quadro
+    this.fadeTrees = new Set(); // árvores (índice do tile) meio transparentes
+    this.fadeA = new Map(); // opacidade atual de cada prédio/árvore (vai suavemente até 40%)
     this.hpPrev = new Map(); // vida no quadro anterior (para detectar ataques)
     this.alerts = []; // alertas de ataque no minimapa
     this.resize();
@@ -117,6 +121,7 @@ export class RTSRenderer {
     const now = s.time;
     const objs = []; // [profundidade, desenhar]
     this.hits = [];
+    this.treeRects = [];
     this.lastPid = s.playerId;
     this.ui = ui;
     const hov = ui.hover && !ui.box ? ui.hover : null;
@@ -159,7 +164,11 @@ export class RTSRenderer {
         // objetos sobre o tile
         const depth = x + y + 1;
         if (t.t === 'floresta' && spriteGroup('arvore_balanco_a')) {
-          objs.push([depth, () => this.tree(t, cx, cy, lit, now)]);
+          if (!t.felled) {
+            const k = z * (this.treeScale ?? TREE_SCALE);
+            this.treeRects.push({ i, depth, x0: cx + (29 - TREE_AX) * k, x1: cx + (50 - TREE_AX) * k, y0: cy + 2 * z + (24 - TREE_AY) * k, y1: cy + 2 * z + (56 - TREE_AY) * k });
+          }
+          objs.push([depth, () => this.tree(t, cx, cy, lit, now, i)]);
         } else if (t.res === 'carne' && t.amt > 0) {
           if (t.carc && lit) objs.push([t.carc.x + t.carc.y, () => this.carcass(s, t.carc, now)]);
         } else if (t.t !== 'floresta' && t.res && t.amt > 0 && NODES[t.res]) {
@@ -221,7 +230,7 @@ export class RTSRenderer {
       this.hits.push({ kind: 'b', id: b.id, x0: ccx - w / 2, y0: top, x1: ccx + w / 2, y1: by, depth, img, w, h, b });
       objs.push([depth, () => {
         const im = lit ? img : darkened(img);
-        const fa = this.fade.has(b.id) ? 0.4 : 1;
+        const fa = this.fadeAlpha('b' + b.id, this.fade.has(b.id));
         if (b.built < 1) {
           g.globalAlpha = (0.35 + b.built * 0.6) * fa; g.drawImage(im, ccx - w / 2, top, w, h); g.globalAlpha = 1;
           // andaimes
@@ -273,18 +282,18 @@ export class RTSRenderer {
       }]);
     }
 
-    // ---------------- quem fica escondido atrás de um prédio
+    // ---------------- quem passa atrás de um prédio ou de uma árvore: o que está na frente fica a 40%
     const bh = this.hits.filter(h => h.kind === 'b' && h.img);
     const inRect = (h, x, y) => x > h.x0 && x < h.x1 && y > h.y0 && y < h.y1;
     const onFoot = (b, x, y) => x >= b.x && y >= b.y && x <= b.x + b.size && y <= b.y + b.size;
     this.fade = new Set();
-    const hidden = [];
+    this.fadeTrees = new Set();
     for (const h of this.hits) {
       if (h.kind !== 'u') continue;
-      const cover = bh.find(b => h.depth < b.depth && inRect(b, h.cx, h.cy));
-      if (!cover) continue;
-      hidden.push(h);
-      if (sel.has(h.id)) this.fade.add(cover.id); // sua seleção atrás de um prédio: ele fica transparente
+      // testa o corpo inteiro (pés, meio e cabeça), não só um ponto
+      const pts = [[h.cx, h.cy], [h.cx, h.fy - 2], [h.cx, h.cy - h.r * 0.8]];
+      for (const b of bh) if (h.depth < b.depth && pts.some(([px, py]) => inRect(b, px, py))) this.fade.add(b.id);
+      for (const tr of this.treeRects) if (h.depth < tr.depth && pts.some(([px, py]) => inRect(tr, px, py))) this.fadeTrees.add(tr.i);
     }
     // com unidades suas selecionadas, apontar para o chão atrás de um prédio deixa ele transparente
     // (e a ordem vai para o chão); sem seleção, passar o mouse no prédio só o destaca
@@ -297,13 +306,6 @@ export class RTSRenderer {
     objs.sort((p, q) => p[0] - q[0]);
     for (const o of objs) o[1]();
 
-    // silhuetas na cor do time de quem está atrás de prédio
-    for (const h of hidden) {
-      if (this.fade.has(bh.find(b => h.depth < b.depth && inRect(b, h.cx, h.cy))?.id)) continue;
-      g.globalAlpha = 0.55;
-      this.unitBody(s, h.u, h.fx, h.fy, us, s.players[h.u.owner].color);
-      g.globalAlpha = 1;
-    }
     // destaque do que está sob o cursor
     if (hov && !ui.ghost) this.hoverInfo(s, hov, gw, us, seen);
 
@@ -441,7 +443,7 @@ export class RTSRenderer {
       const b = s.ents.get(h.id);
       if (!b) return;
       if (h.img) {
-        const sc = h.w / h.img.width, fa = this.fade.has(b.id) ? 0.4 : 1;
+        const sc = h.w / h.img.width, fa = this.fadeA.get('b' + b.id) ?? 1;
         g.drawImage(outlined(h.img), h.x0 - sc, h.y0 - sc, h.w + 2 * sc, h.h + 2 * sc);
         g.globalAlpha = fa * (b.built < 1 ? 0.35 + b.built * 0.6 : 1); g.drawImage(h.img, h.x0, h.y0, h.w, h.h); g.globalAlpha = 1;
       }
@@ -510,12 +512,14 @@ export class RTSRenderer {
     const g = this.g, z = this.cam.zoom, fw = img.height, n = Math.floor(img.width / fw);
     const src = dark ? darkened(img) : img;
     if (alpha < 1) g.globalAlpha = Math.max(0, alpha);
-    g.drawImage(src, (Math.min(frame, n - 1) % n) * fw, 0, fw, fw, x - TREE_AX * z, y + 2 * z - TREE_AY * z, fw * z, fw * z);
+    const k = z * (this.treeScale ?? TREE_SCALE);
+    g.drawImage(src, (Math.min(frame, n - 1) % n) * fw, 0, fw, fw, x - TREE_AX * k, y + 2 * z - TREE_AY * k, fw * k, fw * k);
     g.globalAlpha = 1;
   }
   /** Árvore em pé balançando; levando golpes enquanto é cortada; caindo; tronco no chão. */
-  tree(t, cx, cy, lit, now) {
+  tree(t, cx, cy, lit, now, i) {
     const h = hash2(t.x, t.y, 91);
+    const a = this.fadeAlpha('t' + i, this.fadeTrees.has(i));
     if (t.felled) {
       const e = now - (t.fallT ?? -99);
       if (e < 0.9) this.treeFrame('arvore_queda', Math.floor(e / 0.11), cx, cy, 1, !lit);
@@ -525,9 +529,17 @@ export class RTSRenderer {
     if (t.chopT != null && now - t.chopT < 0.45) {
       const hits = spriteGroup('arvore_golpe');
       if (hits) { const g = this.g, z = this.cam.zoom, img = hits[Math.floor(h * hits.length)], fw = img.height;
-        g.drawImage(lit ? img : darkened(img), (Math.floor(now * 16) % 8) * fw, 0, fw, fw, cx - TREE_AX * z, cy + 2 * z - TREE_AY * z, fw * z, fw * z); return; }
+        const k = z * (this.treeScale ?? TREE_SCALE);
+        g.globalAlpha = a; g.drawImage(lit ? img : darkened(img), (Math.floor(now * 16) % 8) * fw, 0, fw, fw, cx - TREE_AX * k, cy + 2 * z - TREE_AY * k, fw * k, fw * k); g.globalAlpha = 1; return; }
     }
-    this.treeFrame(h < 0.5 ? 'arvore_balanco_a' : 'arvore_balanco_b', Math.floor(now * 5 + h * 8) % 8, cx, cy, 1, !lit);
+    this.treeFrame(h < 0.5 ? 'arvore_balanco_a' : 'arvore_balanco_b', Math.floor(now * 5 + h * 8) % 8, cx, cy, a, !lit);
+  }
+  /** Opacidade de um prédio/árvore: desce suave até 40% quando alguém está atrás, volta a 100% depois. */
+  fadeAlpha(key, faded) {
+    const cur = this.fadeA.get(key) ?? 1, want = faded ? 0.4 : 1;
+    const a = Math.abs(want - cur) < 0.02 ? want : cur + (want - cur) * 0.25;
+    if (a === 1) this.fadeA.delete(key); else this.fadeA.set(key, a);
+    return a;
   }
   /** Animal morto: toca a animação de morte e fica no último quadro (é a carne no chão). */
   carcass(s, c, now, fadeFrom = null) {

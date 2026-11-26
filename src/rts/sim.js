@@ -37,10 +37,62 @@ export function createRTS(opts) {
   for (const p of s.players) p.diplo[GAIA] = 'guerra';
   rebuildPass(s);
   s.players.forEach((p, i) => setupStart(s, p, world.starts[i]));
+  carveTrails(s);
   spawnWildlife(s, spawnUnit);
   buildGrid(s);
   updateVision(s);
   return s;
+}
+
+// Com as árvores bloqueando, uma floresta pode fechar o caminho entre vilas: abre trilhas
+// (o caminho mais curto que evita floresta; só derruba as árvores que estiverem no meio).
+function carveTrails(s) {
+  const W = s.w, N = W * s.h;
+  // ponto de partida de cada vila: um tile livre logo ao lado do Centro da Vila
+  const starts = s.players.map(p => {
+    for (let r = 2; r <= 5; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      const x = p.start[0] + dx, y = p.start[1] + dy;
+      if (x >= 0 && y >= 0 && x < W && y < s.h && s.pass[y * W + x]) return y * W + x;
+    }
+    return p.start[1] * W + p.start[0];
+  });
+  const land = i => TERRAINS[s.tiles[i].t].passavel && (s.tiles[i].bld === -1 || s.ents.get(s.tiles[i].bld)?.walk);
+  const reach = from => {
+    const seen = new Uint8Array(N), q = [from]; seen[from] = 1;
+    for (let k = 0; k < q.length; k++) {
+      const i = q[k], x = i % W, y = (i / W) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy, ni = ny * W + nx;
+        if (nx >= 0 && ny >= 0 && nx < W && ny < s.h && !seen[ni] && s.pass[ni]) { seen[ni] = 1; q.push(ni); }
+      }
+    }
+    return seen;
+  };
+  for (let k = 1; k < starts.length; k++) {
+    if (reach(starts[0])[starts[k]]) continue;
+    // Dijkstra: floresta custa caro, o resto custa 1
+    const dist = new Float64Array(N).fill(Infinity), prev = new Int32Array(N).fill(-1), done = new Uint8Array(N);
+    const heap = [[0, starts[k]]]; dist[starts[k]] = 0;
+    const ok = reach(starts[0]);
+    let end = -1;
+    while (heap.length) {
+      let bi = 0; for (let j = 1; j < heap.length; j++) if (heap[j][0] < heap[bi][0]) bi = j;
+      const [d, i] = heap[bi]; heap[bi] = heap[heap.length - 1]; heap.pop();
+      if (done[i]) continue; done[i] = 1;
+      if (ok[i]) { end = i; break; }
+      const x = i % W, y = (i / W) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy, ni = ny * W + nx;
+        if (nx < 0 || ny < 0 || nx >= W || ny >= s.h || done[ni] || !land(ni)) continue;
+        const nd = d + (s.tiles[ni].t === 'floresta' ? 8 : 1);
+        if (nd < dist[ni]) { dist[ni] = nd; prev[ni] = i; heap.push([nd, ni]); }
+      }
+    }
+    for (let i = end; i !== -1; i = prev[i]) {
+      const t = s.tiles[i];
+      if (t.t === 'floresta') { t.t = 'planicie'; t.res = null; t.amt = 0; updatePass(s, i); }
+    }
+  }
 }
 
 function nodeInit(t) {
@@ -463,6 +515,7 @@ function deplete(s, t) {
   if (t.t === 'floresta') {
     // tronco retirado: o chão fica limpo e plano (dá para construir)
     t.t = 'planicie'; t.res = null; t.felled = false;
+    updatePass(s, t.y * s.w + t.x);
     s.fx.push({ kind: 'toco', x: t.x, y: t.y, t: s.time });
   } else {
     if (t.carc) s.fx.push({ kind: 'sumir', x: t.carc.x, y: t.carc.y, type: t.carc.type, dir: t.carc.dir, id: t.carc.id, t: s.time });
@@ -528,7 +581,7 @@ function unitUpdate(s, u, dt) {
       }
       if (u.carry && (u.carry.r !== N.res || u.carry.a >= U.carry)) { u.order = { t: 'return', resume: o }; u.path = null; break; }
       const dist = Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y);
-      if (dist <= 1.15) {
+      if (dist <= 1.5) {
         u.path = null;
         u.face = t.x + 0.5 > u.x ? 1 : -1;
         const amt = Math.min(N.rate * gatherMult(p, N.res) * dt, t.amt);
