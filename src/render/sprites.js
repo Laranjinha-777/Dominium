@@ -150,6 +150,12 @@ export function outlined(img, color = '#ffffff') {
   }
   return d;
 }
+/** Ícone de um recurso (madeira, pedra, ferro, ouro, comida): sua arte mat_<recurso> ou o provisório. */
+export function resourceIcon(r) {
+  if (external.has('mat_' + r)) return external.get('mat_' + r);
+  if (MAT_DRAW[r]) return materialSprite(r);
+  return yieldSprite(r === 'comida' ? 'food' : 'gold');
+}
 /** Existe arte sua com esse nome? */
 export const hasSprite = key => external.has(key);
 export const isExternal = img => typeof HTMLImageElement !== 'undefined' && img instanceof HTMLImageElement;

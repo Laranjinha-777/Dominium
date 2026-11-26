@@ -9,7 +9,7 @@ import { TERRAINS, RESOURCES } from '../core/data.js';
 import { BUILDINGS, NODES, RES_INFO, UNITS } from '../rts/defs.js';
 import { nodeOf, unitName } from '../rts/sim.js';
 import { hash2 } from '../core/rng.js';
-import { resourceSprite, unitSprite, rtsBuildingSprite, pickVariant, spriteGroup, isoBlock, darkened, tinted, isExternal, unitDirSprite, outlined, teamColored } from './sprites.js';
+import { resourceSprite, unitSprite, rtsBuildingSprite, pickVariant, spriteGroup, isoBlock, darkened, tinted, isExternal, unitDirSprite, outlined, teamColored, resourceIcon } from './sprites.js';
 
 // Tamanho das unidades: a arte é desenhada com ~28 px de altura (como o aldeão).
 // 1 = tamanho cheio (padrão escolhido); 0.5 = metade, do tamanho das provisórias.
@@ -126,6 +126,7 @@ export class RTSRenderer {
     const now = s.time;
     const objs = []; // [profundidade, desenhar]
     this.hits = [];
+    this.carryIcons = [];
     this.treeRects = [];
     this.lastPid = s.playerId;
     this.ui = ui;
@@ -311,6 +312,8 @@ export class RTSRenderer {
     objs.sort((p, q) => p[0] - q[0]);
     for (const o of objs) o[1]();
 
+    // o que cada aldeão está carregando (por cima de tudo, para nunca sumir atrás de nada)
+    for (const [u, cx, cy, us2] of this.carryIcons) this.carryIcon(u, cx, cy, us2, now);
     // destaque do que está sob o cursor
     if (hov && !ui.ghost) this.hoverInfo(s, hov, gw, us, seen);
 
@@ -372,7 +375,7 @@ export class RTSRenderer {
     else { g.strokeStyle = p.color; g.lineWidth = 1.5; g.beginPath(); g.ellipse(cx, cy, us * 0.32, us * 0.16, 0, 0, 7); g.stroke(); }
     this.unitBody(s, u, cx, cy, us, null, bob);
     if (u._art) us = 30 * z * UNIT_SCALE; // barras e marcas acima da cabeça
-    if (u.carry && u.carry.a > 0.5) { g.fillStyle = RES_INFO[u.carry.r].cor; g.fillRect(cx - us * 0.32 * u.face - z * 2, cy - us * 0.6, z * 4, z * 4); }
+    if (u.carry && u.carry.a > 0.5) this.carryIcons.push([u, cx, cy, us]); // desenhado depois, por cima de tudo
     const alt = this.ui?.alt, mine = u.owner === s.playerId;
     if (sel.has(u.id) || u.hp < u.maxhp || alt) this.bar(cx - us * 0.3, cy - us * 1.05, us * 0.6, u.hp / u.maxhp);
     if (u.hitT && now - u.hitT < 0.15) { g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(cx - us * 0.3, cy - us * 0.85, us * 0.6, us * 0.8); }
@@ -403,6 +406,25 @@ export class RTSRenderer {
       g.drawImage(im, (-spr.width / 2 - o) * k, -o * k, im.width * k, im.height * k);
       g.restore();
     }
+  }
+  /** Ícone do recurso carregado: num medalhão escuro ao lado da cabeça, com um anel que enche
+   *  conforme a carga (cheio = hora de voltar ao depósito). Balança de leve. */
+  carryIcon(u, cx, cy, us, now) {
+    const g = this.g, z = this.cam.zoom, r = u.carry.r;
+    const cap = UNITS[u.type].carry || 10, full = Math.min(1, u.carry.a / cap);
+    const side = u.face < 0 ? -1 : 1;
+    const x = cx + side * us * 0.5, y = cy - us * 1.02 + Math.sin(now * 3 + u.id) * z * 0.6;
+    const R = 8 * z;
+    g.fillStyle = 'rgba(16,12,8,0.82)';
+    g.beginPath(); g.arc(x, y, R, 0, 7); g.fill();
+    // anel da carga
+    g.lineWidth = Math.max(1.5, z * 1.2);
+    g.strokeStyle = 'rgba(255,255,255,0.15)';
+    g.beginPath(); g.arc(x, y, R, 0, 7); g.stroke();
+    g.strokeStyle = full >= 1 ? '#7dff7a' : RES_INFO[r]?.cor || '#ddd';
+    g.beginPath(); g.arc(x, y, R, -Math.PI / 2, -Math.PI / 2 + full * Math.PI * 2); g.stroke();
+    const icon = resourceIcon(r), w = 13 * z;
+    g.drawImage(icon, x - w / 2, y - w / 2, w, w);
   }
   /** "!" amarelo (aldeão sem nada para fazer) */
   bang(x, y) {

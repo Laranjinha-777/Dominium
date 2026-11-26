@@ -37,10 +37,17 @@ img.yi { width: 14px; height: 14px; image-rendering: pixelated; vertical-align: 
 #map.attacking { cursor: crosshair; }
 
 /* barra superior */
-#topbar { position: fixed; top: 0; left: 0; right: 0; height: 38px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 10px; background: linear-gradient(#2a2016, #18120c); border-bottom: 2px solid #6a5434; z-index: 6; }
-.t-res { display: flex; gap: 14px; align-items: center; }
+#topbar { position: fixed; top: 0; left: 0; right: 0; height: 54px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 10px; background: linear-gradient(#2a2016, #18120c); border-bottom: 2px solid #6a5434; z-index: 6; }
+.t-res { display: flex; gap: 8px; align-items: center; }
 .ts { white-space: nowrap; font-size: 20px; }
 .ts b { font-weight: normal; }
+/* recursos: cada um num "cartão" com o ícone grande e o número bem legível */
+.t-res .ts { display: flex; align-items: center; gap: 6px; min-width: 92px; height: 42px; padding: 0 12px 0 5px;
+  background: linear-gradient(#22190f, #120d08); border: 2px solid #5a4630; border-radius: 4px;
+  box-shadow: inset 0 2px 0 rgba(255,255,255,0.06), 0 2px 0 rgba(0,0,0,0.5); font-size: 30px; line-height: 1; }
+.t-res .ts b { color: #ffe9b0; text-shadow: 0 2px 0 #000; }
+.t-res img.yi { width: 32px; height: 32px; margin: 0; vertical-align: middle; }
+.t-res .ts.pop { min-width: 110px; }
 .ts.pop.warn b { color: #ff6a5a; animation: pulse 0.8s infinite alternate; }
 .ts.pop.soon b { color: #ffb347; }
 .t-mid { display: flex; gap: 12px; align-items: center; min-width: 0; overflow: hidden; }
@@ -104,7 +111,7 @@ img.yi { width: 14px; height: 14px; image-rendering: pixelated; vertical-align: 
 .nt.grande { border-right-color: var(--gold); color: #ffe9b0; }
 #idle-btn { position: fixed; left: 6px; bottom: 212px; z-index: 6; font-size: 18px; padding: 2px 10px; }
 #idle-btn.has { border-color: #ffb347; color: #ffe0a0; animation: pulse 1s infinite alternate; }
-#objectives { position: fixed; top: 46px; left: 8px; width: 330px; background: var(--panel); border: 2px solid var(--gold); z-index: 4; font-size: 18px; }
+#objectives { position: fixed; top: 62px; left: 8px; width: 330px; background: var(--panel); border: 2px solid var(--gold); z-index: 4; font-size: 18px; }
 #objectives .adv-h { font-family: var(--title); font-size: 11px; color: #ffd98a; padding: 4px 8px; cursor: pointer; display: flex; justify-content: space-between; background: #2a2016; }
 #objectives .adv { padding: 4px 8px; border-top: 1px solid #332b40; line-height: 1.05; }
 #objectives .adv.click { cursor: pointer; }
@@ -115,7 +122,7 @@ img.yi { width: 14px; height: 14px; image-rendering: pixelated; vertical-align: 
 #modehint { position: fixed; bottom: 178px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.7); padding: 3px 12px; border: 1px solid var(--gold); z-index: 6; pointer-events: none; }
 @keyframes pulse { from { opacity: 1; } to { opacity: .6; } }
 #tip { position: fixed; display: none; background: var(--panel); border: 2px solid var(--line); padding: 4px 8px; z-index: 7; pointer-events: none; font-size: 17px; }
-#toast { position: fixed; left: 50%; top: 50px; transform: translateX(-50%); background: #3a1f1f; border: 2px solid var(--danger); padding: 6px 14px; opacity: 0; transition: opacity .2s; z-index: 30; pointer-events: none; }
+#toast { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); background: #3a1f1f; border: 2px solid var(--danger); padding: 6px 14px; opacity: 0; transition: opacity .2s; z-index: 30; pointer-events: none; }
 #toast.show { opacity: 1; }
 .race-ic { width: 64px; height: 64px; image-rendering: pixelated; }
 button.primary { background: #5a3a14; border-color: var(--gold); color: #ffe9b0; }
@@ -224,3 +231,17 @@ table.res .bar { width: 80px; }
 .imps { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; }
 .imps div { border: 1px solid #332b40; padding: 4px 6px; background: #1a1622; }
 
+
+/* barra de cima em telas menores: cartões mais estreitos e nomes escondidos */
+@media (max-width: 1400px) {
+  .t-res .ts { min-width: 80px; font-size: 26px; padding-right: 8px; }
+  .t-res .ts.pop { min-width: 96px; }
+  .t-civ small { display: none; }
+}
+@media (max-width: 1180px) {
+  .t-res { gap: 5px; }
+  .t-res .ts { min-width: 70px; font-size: 22px; height: 38px; }
+  .t-res img.yi { width: 26px; height: 26px; }
+  .t-civ { display: none; }
+  #topbar .t-right button { padding: 3px 6px; font-size: 15px; }
+}
