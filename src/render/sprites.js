@@ -17,11 +17,14 @@ export async function loadAssets() {
     const res = await fetch('assets/manifest.json', { cache: 'no-store' });
     if (!res.ok) return;
     const list = await res.json();
-    await Promise.all(list.map(key => new Promise(ok => {
+    // cada item é o caminho dentro de assets (ex.: "animais/lobo/unit_lobo_correr_se");
+    // o nome do arquivo é a chave usada no jogo, a pasta é só organização
+    await Promise.all(list.map(path => new Promise(ok => {
+      const key = path.split('/').pop();
       const img = new Image();
       img.onload = () => { external.set(key, img); ok(); };
-      img.onerror = () => { console.warn('Sprite não encontrado:', key); ok(); };
-      img.src = `assets/${key}.png`;
+      img.onerror = () => { console.warn('Sprite não encontrado:', path); ok(); };
+      img.src = `assets/${path}.png`;
     })));
     for (const key of [...external.keys()].sort()) {
       const m = /^(.*)_(\d+)$/.exec(key);
@@ -371,6 +374,7 @@ function drawUnit(px, rawType, color, race) {
 }
 // Unidade em 8 direções (sua arte 32x32, pé na linha 29): unit_<tipo>_<n|ne|e|se|s|sw|w|nw>.
 // Se faltar uma direção, usa a espelhada (ne<->nw, e<->w, se<->sw).
+const NEAR = { n: ['ne', 'nw'], s: ['se', 'sw'], e: ['se', 'ne'], w: ['sw', 'nw'] };
 const MIRROR = { n: 'n', s: 's', ne: 'nw', nw: 'ne', e: 'w', w: 'e', se: 'sw', sw: 'se' };
 // Linha do pé (última linha com pixel) de cada imagem, medida uma vez.
 const footCache = new WeakMap();
@@ -398,7 +402,7 @@ function footRow(img, fw) {
 export function unitDirSprite(type, race, dir, anim = null, t = 0) {
   const pre = anim ? `_${anim}` : '';
   for (const k of [`${race}_${type}`, type]) {
-    for (const [d, flip] of [[dir, false], [MIRROR[dir], true]]) {
+    for (const [d, flip] of [[dir, false], [MIRROR[dir], true], ...(NEAR[dir] || []).flatMap(n => [[n, false], [MIRROR[n], true]])]) {
       const img = external.get(`unit_${k}${pre}_${d}`);
       if (!img) continue;
       const fw = img.height, n = Math.max(1, Math.floor(img.width / fw));

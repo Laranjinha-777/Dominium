@@ -1,29 +1,23 @@
-# Sua pixel art
+# Arte do jogo
 
-Hoje o jogo desenha arte provisória por código. Para trocar por arte sua:
+Tudo que está aqui (em qualquer subpasta) é carregado sozinho: o Vite gera o `manifest.json`.
+A **pasta é só organização** — o jogo procura cada sprite pelo **nome do arquivo**.
 
-1. Salve o PNG **16x16** nesta pasta (`assets/`) com um dos nomes abaixo.
-2. Adicione o nome (sem `.png`) em `assets/manifest.json`, por exemplo:
-   ```json
-   ["terrain_planicie", "unit_vampiros_guerreiro", "city_2"]
-   ```
-3. Recarregue a página. Tudo que estiver no manifesto substitui o provisório.
+```
+terreno/            terrain_<tipo>_00.png ...      chão isométrico 32x32
+recursos/           res_ouro_00.png ...            jazidas
+decoracao/          decor_flor_00.png ...          enfeites
+efeitos/            fx_brilho_agua_00.png ...      brilhos e efeitos
+predios/            bld_<tipo>.png, bld_fazenda_solo_00.png ...
+unidades/aldeao/    unit_aldeao_<dir>.png (parado), unit_aldeao_andar_<dir>.png (tira)
+animais/lobo/       unit_lobo_<parado|correr|atacar|morrer|uivar>_<dir>.png
+animais/cervo/      unit_cervo_<parado|andar|correr|morrer|sumir>_<dir>.png
+arvores/            arvore_balanco_a/b, arvore_golpe_1..3, arvore_queda, arvore_tronco
+```
 
-O jogo procura do mais específico para o mais genérico:
-
-| O quê | Nomes aceitos (em ordem) |
-|---|---|
-| Terreno | `terrain_<terreno>_<variante 0-3>`, `terrain_<terreno>` |
-| Recurso (ícone 7x7) | `res_<recurso>` |
-| Cidade | `city_<raça>_<era 0-4>`, `city_<era>` |
-| Unidade | `unit_<raça>_<tipo>`, `unit_<tipo>` |
-
-- **Terrenos:** `agua`, `planicie`, `floresta`, `colina`, `montanha`, `deserto`, `pantano`
-- **Recursos:** `trigo`, `caca`, `madeira`, `pedra`, `peixe`, `ferro`, `cavalos`, `ouro`, `cristal`, `obsidiana`, `veu`
-- **Raças:** `humanos`, `vampiros`, `demonios`, `bestiais`, `goblins`
-- **Eras:** 0 Tribal, 1 Chefatura, 2 Reino, 3 Império, 4 Metrópole
-- **Unidades:** `guerreiro`, `lanceiro`, `soldado`, `cavaleiro`, `veterano`, `legiao`, `elite`, `colono`, `agente`
-
-Obs.: a arte provisória pinta as unidades e cidades com a cor de cada civilização. A arte externa
-não é recolorida; a cor do dono aparece no círculo sob a unidade e na borda do território. Se
-quiser recolorir automaticamente (ex.: uma cor "chave" vira a cor da civ), dá pra adicionar depois.
+- **Variações:** nomes com `_00`, `_01`... viram variações sorteadas por tile.
+- **Animações:** uma tira horizontal por animação e direção, quadros quadrados lado a lado.
+  O pé é a última linha com pixel. Direções: `n ne e se s sw w nw`; o que faltar é espelhado
+  ou usa a diagonal mais perto.
+- **Cor do time:** pinte as partes do time com `#FF80FF` `#FF00FF` `#B000B0` `#600060`.
+- Os pacotes originais (folhas grandes, versões sem sombra, GIFs) ficam em `art/fontes/`, fora do jogo.

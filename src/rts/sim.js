@@ -7,6 +7,7 @@ import { RNG, hashString } from '../core/rng.js';
 import { generateWorld } from '../core/world.js';
 import { RES, START_RES, NODES, AGES, UNITS, BUILDINGS, TECHS, RTS_MAPS, MAX_AI, POP_MAX, RACE_UNIT_NAMES } from './defs.js';
 import { findPath, walkable, buildGrid, unitsNear, rebuildPass, updatePass, clearLine } from './path.js';
+import { GAIA, makeGaia, spawnWildlife, animalThink, makeCarcass } from './animals.js';
 
 export const DT = 0.05;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -32,8 +33,11 @@ export function createRTS(opts) {
     s.players.push(makePlayer(s, i, race, i === 0 ? opts.nome : null, i === 0 && !opts.allAI));
   }
   for (const a of s.players) for (const b of s.players) if (a !== b) { a.diplo[b.id] = 'guerra'; a.since[b.id] = 0; a.rel[b.id] = raceRelation(a.race, b.race) - 10; }
+  s.players[GAIA] = makeGaia(); // a Natureza: dona dos animais (não entra nos laços de jogadores)
+  for (const p of s.players) p.diplo[GAIA] = 'guerra';
   rebuildPass(s);
   s.players.forEach((p, i) => setupStart(s, p, world.starts[i]));
+  spawnWildlife(s, spawnUnit);
   buildGrid(s);
   updateVision(s);
   return s;
@@ -47,7 +51,7 @@ function nodeInit(t) {
 // recurso coletável no tile (ou null)
 export function nodeOf(t) {
   if (!t || t.amt <= 0) return null;
-  if (t.t === 'floresta') return t.res === 'madeira' ? NODES.madeira : NODES.floresta;
+  if (t.t === 'floresta') return t.felled ? NODES.tronco : t.res === 'madeira' ? NODES.madeira : NODES.floresta;
   return t.res ? NODES[t.res] : null;
 }
 
@@ -142,7 +146,9 @@ export const center = e => (e.kind === 'u' ? [e.x, e.y] : [e.x + e.size / 2, e.y
 
 // ---------------------------------------------------------- multiplicadores (raça, facção, pesquisas)
 export function unitStats(s, owner, type, u = null) {
-  const p = s.players[owner], U = UNITS[type], R = RACES[p.race], F = factionOf(p);
+  const p = s.players[owner], U = UNITS[type];
+  if (U.animal) return { hp: U.hp, atk: U.atk, arm: [...U.arm], range: U.range };
+  const R = RACES[p.race], F = factionOf(p);
   let hp = U.hp, atk = U.atk, arm = [...U.arm], range = U.range;
   if (type === 'elite') {
     const fac = FACTIONS[u?.eliteFac || p.faction];
@@ -389,7 +395,7 @@ function ensurePath(s, u, goal) {
 }
 // anda pelo caminho; devolve true quando chegou ao fim
 function walk(s, u, dt, finalX, finalY) {
-  const sp = UNITS[u.type].speed * (1 + modSum(s.players[u.owner], 'speed')) * dt;
+  const sp = UNITS[u.type].speed * (u.run ? UNITS[u.type].runMult || 1 : 1) * (1 + modSum(s.players[u.owner], 'speed')) * dt;
   let tx, ty;
   if (u.path && u.path.length) [tx, ty] = u.path[0];
   else if (finalX != null) { tx = finalX; ty = finalY; } else return true;
@@ -436,7 +442,7 @@ export function nearestNode(s, x, y, res, r = 8, skip = null) {
   for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
     const t = tileAt(s, x0 + dx, y0 + dy);
     const N = nodeOf(t);
-    if (!N || (res && N.res !== res) || t === skip || t.noReach > s.time) continue;
+    if (!N || (res && N.res !== res) || t === skip || t.noReach > s.time || (typeof skip === 'function' && skip(t))) continue;
     // só recursos com um lado livre (árvore no meio da mata fechada não dá para alcançar)
     if (!reachableSide(s, t.x, t.y)) continue;
     const d = dx * dx + dy * dy;
@@ -449,17 +455,29 @@ function reachableSide(s, x, y) {
   return false;
 }
 function deplete(s, t) {
-  if (t.t === 'floresta') { t.t = 'planicie'; t.res = null; }
-  else t.res = null;
+  if (t.t === 'floresta' && !t.felled) {
+    // a árvore cai: fica um tronco no chão (mais um pouco de madeira) até alguém tirar
+    t.felled = true; t.fallT = s.time; t.amt = NODES.tronco.amt;
+    return;
+  }
+  if (t.t === 'floresta') {
+    // tronco retirado: o chão fica limpo e plano (dá para construir)
+    t.t = 'planicie'; t.res = null; t.felled = false;
+    s.fx.push({ kind: 'toco', x: t.x, y: t.y, t: s.time });
+  } else {
+    if (t.carc) s.fx.push({ kind: 'sumir', x: t.carc.x, y: t.carc.y, type: t.carc.type, dir: t.carc.dir, id: t.carc.id, t: s.time });
+    t.res = null; t.carc = null;
+  }
   t.amt = 0;
 }
 
 function unitUpdate(s, u, dt) {
   const U = UNITS[u.type], p = s.players[u.owner];
   if (u.cd > 0) u.cd -= dt;
+  if (U.animal) animalThink(s, u, dt, unitsNear, setOrder);
   let o = u.order;
   // militares parados procuram inimigos por perto
-  if ((!o || o.t === 'amove') && U.classe !== 'civil') {
+  if ((!o || o.t === 'amove') && U.classe !== 'civil' && !U.animal) {
     u.acq -= dt;
     if (u.acq <= 0) {
       u.acq = 0.5;
@@ -478,7 +496,7 @@ function unitUpdate(s, u, dt) {
     }
     case 'attack': {
       const tg = s.ents.get(o.id);
-      if (!tg || tg.dead || !isEnemy(s, u.owner, tg.owner)) { u.order = o.back && o.back.t === 'amove' ? o.back : null; u.path = null; break; }
+      if (!tg || tg.dead || !isEnemy(s, u.owner, tg.owner)) { u.order = o.back && (o.back.t === 'amove' || UNITS[u.type].villager) ? o.back : null; u.path = null; break; }
       const st = unitStats(s, u.owner, u.type, u);
       const [cx, cy] = center(tg);
       const dist = edgeDist(tg, u.x, u.y);
@@ -518,6 +536,7 @@ function unitUpdate(s, u, dt) {
         if (!u.carry) u.carry = { r: N.res, a: 0 };
         u.carry.a += amt;
         u.working = N.res;
+        if (t.t === 'floresta') t.chopT = s.time;
         if (N.caos) for (const k of CHAOS_KEYS) gainAxes(p, k, amt * 0.004);
         if (t.amt <= 0) deplete(s, t);
       } else {
@@ -558,7 +577,11 @@ function unitUpdate(s, u, dt) {
         p.stats.coletado += a;
         u.carry = null;
         u.order = o.resume || null; u.path = null;
-      } else moveToward(s, u, dt, { x: b.x, y: b.y, w: b.size, h: b.size }, ...center(b));
+      } else {
+        moveToward(s, u, dt, { x: b.x, y: b.y, w: b.size, h: b.size }, ...center(b));
+        // parado sem chegar (depósito fora de alcance): marca, para a IA construir um depósito perto
+        if (o.lp && Math.hypot(u.x - o.lp[0], u.y - o.lp[1]) < 0.02) o.wait = (o.wait || 0) + dt; else { o.wait = 0; o.lp = [u.x, u.y]; }
+      }
       break;
     }
     case 'build': {
@@ -616,13 +639,14 @@ const targetBuf = [];
 function findTarget(s, u, r) {
   let best = null, bs = Infinity;
   for (const v of unitsNear(s, u.x, u.y, r, targetBuf)) {
-    if (!isEnemy(s, u.owner, v.owner)) continue;
+    if (!isEnemy(s, u.owner, v.owner) || UNITS[v.type].passive) continue;
     const civil = UNITS[v.type].classe === 'civil';
     const sc = d2(u.x, u.y, v.x, v.y) + (civil ? 9 : 0);
     if (sc < bs) { bs = sc; best = v; }
   }
   if (best) return best;
   // prédios inimigos por perto
+  if (u.owner === GAIA) return best;
   for (const b of s.buildings) {
     if (!isEnemy(s, u.owner, b.owner)) continue;
     const d = edgeDist(b, u.x, u.y);
@@ -659,13 +683,28 @@ function hit(s, tg, dmg, by, attacker = null) {
     s.players[s.playerId].lastAlert = s.time;
     feed(s, s.playerId, tg.kind === 'b' ? `${BUILDINGS[tg.type].nome} sob ataque!` : 'Suas unidades estão sob ataque!', 'ruim', center(tg));
   }
+  if (attacker) tg.lastHitBy = attacker.id;
   // revida ou foge
   if (tg.kind === 'u' && attacker && !tg.dead) {
-    const TU = UNITS[tg.type];
-    if (TU.classe !== 'civil' && (!tg.order || tg.order.t === 'amove' || tg.order.t === 'move' && tg.owner !== s.playerId)) tg.order = { t: 'attack', id: attacker.id, back: tg.order };
+    const TU = UNITS[tg.type], AU = UNITS[attacker.type];
+    if (TU.classe !== 'civil' && !TU.animal && (!tg.order || tg.order.t === 'amove' || tg.order.t === 'move' && tg.owner !== s.playerId)) tg.order = { t: 'attack', id: attacker.id, back: tg.order };
+    if (TU.villager && AU.animal && tg.order?.t !== 'attack') {
+      tg.order = { t: 'attack', id: attacker.id, back: tg.order }; tg.path = null;
+      if (tg.owner !== s.playerId) for (const v of unitsNear(s, tg.x, tg.y, 5, [])) {
+        if (v.owner === tg.owner && UNITS[v.type].villager && v.order?.t !== 'attack') { v.order = { t: 'attack', id: attacker.id, back: v.order }; v.path = null; }
+      }
+    }
   }
   if (tg.hp <= 0) {
-    if (tg.kind === 'u') s.fx.push({ kind: 'morte', x: tg.x, y: tg.y, t: s.time, owner: tg.owner, type: tg.type });
+    if (tg.kind === 'u' && UNITS[tg.type].animal) {
+      const t = makeCarcass(s, tg);
+      // todos os aldeões que caçavam esse animal já começam a pegar a carne
+      if (t) for (const v of s.units) {
+        if (!UNITS[v.type].villager || v.order?.t !== 'attack' || v.order.id !== tg.id) continue;
+        if (v.order.back && v.order.back.res !== 'comida') continue; // estava fazendo outra coisa: volta para ela
+        v.order = { t: 'gather', x: t.x, y: t.y, res: 'comida' }; v.path = null;
+      }
+    } else if (tg.kind === 'u') s.fx.push({ kind: 'morte', x: tg.x, y: tg.y, t: s.time, owner: tg.owner, type: tg.type });
     kill(s, tg, by);
   }
 }

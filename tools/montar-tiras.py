@@ -4,7 +4,7 @@ Uso:  python tools/montar-tiras.py <pasta-com-os-quadros> <unidade> <animacao>
 Ex.:  python tools/montar-tiras.py public/assets aldeao andar
 
 Lê arquivos no formato exportado pelo editor: North_0001.png, South-East_0003.png...
-Gera public/assets/unit_<unidade>_<animacao>_<dir>.png (quadros lado a lado) e move
+Gera public/assets/unidades/<unidade>/unit_<unidade>_<animacao>_<dir>.png (quadros lado a lado) e move
 os quadros originais para art/<unidade>/<animacao>/ (fora do jogo, para você editar).
 """
 import re
@@ -26,7 +26,7 @@ def main():
         sys.exit(1)
     src, unit, anim = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
     root = Path(__file__).resolve().parent.parent
-    out_dir = root / 'public' / 'assets'
+    out_dir = root / 'public' / 'assets' / 'unidades' / unit
     keep_dir = root / 'art' / unit / anim
     frames = {}
     for f in src.iterdir():
@@ -37,6 +37,7 @@ def main():
         print('Nenhum quadro encontrado (esperado: North_0001.png, East_0002.png...)')
         sys.exit(1)
     keep_dir.mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
     for d, lst in sorted(frames.items()):
         lst.sort()
         imgs = [Image.open(f).convert('RGBA') for _, f in lst]

@@ -5,6 +5,7 @@
 // =====================================================================
 import { RACES } from '../core/data.js';
 import { UNITS, BUILDINGS, TECHS, AGES } from './defs.js';
+import { walkable } from './path.js';
 import {
   DT, tileAt, nodeOf, nearestNode, canAfford, cmdTrain, cmdResearch, cmdBuild, cmdMove, cmdAttack, cmdBuildHelp, canPlace, cmdDelete,
   availableBuildings, hasBuilt, techAvailable, techCost, unitCost, isEnemy, edgeDist, center, armyPower, aiAcceptsTruce,
@@ -22,6 +23,7 @@ export function aiTick(s, p) {
   const blds = s.buildings.filter(b => b.owner === p.id);
   const tc = blds.find(b => b.type === 'centro' && b.built >= 1);
   if (!tc) { if (army.length) defend(s, p, army, blds); return; }
+  wildlife(s, p, vills, army, tc);
   economy(s, p, vills, blds, tc);
   military(s, p, army, blds, tc);
   if (s.tickN % 400 < 20) diplomacy(s, p);
@@ -51,6 +53,12 @@ function economy(s, p, vills, blds, tc) {
     if (v) cmdBuildHelp(s, [v], b);
   }
   if (p.popCap < 200 && p.popCap - p.pop <= 3 + p.age * 2 && housesUp < 1 + (p.pop > 40 ? 1 : 0)) tryBuild(s, p, 'casa', vills, tc, 3, 12);
+  // aldeões presos com carga (o depósito ficou fora de alcance): constrói um depósito ao lado deles
+  for (const [res, type] of [['madeira', 'serraria'], ['comida', 'moinho'], ['ouro', 'mineracao'], ['pedra', 'mineracao'], ['ferro', 'mineracao']]) {
+    const stuck = vills.filter(v => v.order?.t === 'return' && v.carry?.r === res && (v.order.wait || 0) > 4);
+    if (!stuck.length || building.some(b => b.type === type) || !availableBuildings(s, p).includes(type)) continue;
+    tryBuild(s, p, type, vills, { x: stuck[0].x - 1, y: stuck[0].y - 1, size: 2 }, 1, 5, stuck);
+  }
   // depósitos perto de quem coleta longe
   for (const [res, type] of [['madeira', 'serraria'], ['ouro', 'mineracao'], ['pedra', 'mineracao'], ['ferro', 'mineracao']]) {
     const gs = vills.filter(v => v.order?.t === 'gather' && v.order.res === res);
@@ -124,7 +132,7 @@ function economy(s, p, vills, blds, tc) {
     for (const [r, f] of Object.entries(sh)) { const d = f * vills.length - cnt[r]; if (d > bd) { bd = d; best = r; } }
     cnt[best]++;
     if (best === 'comida') {
-      const nt = nearestNode(s, tc.x + 1.5, tc.y + 1.5, 'comida', 12);
+      const nt = nearestNode(s, tc.x + 1.5, tc.y + 1.5, 'comida', 12, t => wolfNear(s, t.x + 0.5, t.y + 0.5, 6));
       if (nt) { v.order = { t: 'gather', x: nt.x, y: nt.y, res: 'comida' }; continue; }
       const f = farms.find(f2 => f2.built >= 1 && !s.units.some(u => u.order?.t === 'farm' && u.order.id === f2.id));
       if (f) { v.order = { t: 'farm', id: f.id }; continue; }
@@ -132,7 +140,10 @@ function economy(s, p, vills, blds, tc) {
       best = 'madeira';
     }
     const anchor = nearestDrop(s, p.id, best) || tc;
-    const nt = nearestNode(s, anchor.x + anchor.size / 2, anchor.y + anchor.size / 2, best, 14) || nearestNode(s, tc.x + 1, tc.y + 1, best, 24);
+    const safe = t => wolfNear(s, t.x + 0.5, t.y + 0.5, 6);
+    const ax = anchor.x + anchor.size / 2, ay = anchor.y + anchor.size / 2;
+    const log = best === 'madeira' ? nearestNode(s, ax, ay, 'madeira', 14, t => !t.felled || safe(t)) : null;
+    const nt = log || nearestNode(s, ax, ay, best, 14, safe) || nearestNode(s, tc.x + 1, tc.y + 1, best, 24, safe);
     if (nt) v.order = { t: 'gather', x: nt.x, y: nt.y, res: best };
     else {
       const wood = nearestNode(s, v.x, v.y, 'madeira', 24);
@@ -156,19 +167,41 @@ function tryBuild(s, p, type, vills, anchor, r0, r1, pool = null) {
       if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
       const x = ax + dx - Math.floor(B.size / 2), y = ay + dy - Math.floor(B.size / 2);
       if (!canPlace(s, p.id, type, x, y)) {
-        if (!B.farm && !ringFree(s, x, y, B.size)) continue;
+        if (!B.farm && (!ringFree(s, x, y, B.size) || !keepsPassage(s, x, y, B.size))) continue;
         spots.push([x, y]);
       }
     }
     if (spots.length) break;
   }
-  if (!spots.length) return false;
+  if (!spots.length) { clearLand(s, p, vills, ax, ay, r1); return false; }
   const [x, y] = s.rng.pick(spots);
   const src = (pool || vills).filter(v => !v.carry || v.carry.a < 3);
   const builders = (src.length ? src : vills).slice().sort((a, b) => (a.x - x) ** 2 + (a.y - y) ** 2 - ((b.x - x) ** 2 + (b.y - y) ** 2)).slice(0, type === 'casa' || B.farm ? 1 : 2);
   if (!builders.length) return false;
   const res = cmdBuild(s, p.id, builders, type, x, y);
   return typeof res !== 'string';
+}
+// o prédio não pode fechar uma passagem: os tiles livres em volta dele precisam continuar
+// ligados entre si (dando a volta por perto), senão aldeões ficam presos do lado de lá
+function keepsPassage(s, x, y, size) {
+  const x0 = x - 3, y0 = y - 3, W = size + 6;
+  const inFoot = (cx, cy) => cx >= x && cy >= y && cx < x + size && cy < y + size;
+  const free = (cx, cy) => cx >= x0 && cy >= y0 && cx < x0 + W && cy < y0 + W && !inFoot(cx, cy) && walkable(s, cx, cy);
+  const ring = [];
+  for (let dy = -1; dy <= size; dy++) for (let dx = -1; dx <= size; dx++) {
+    if (dx >= 0 && dx < size && dy >= 0 && dy < size) continue;
+    if (free(x + dx, y + dy)) ring.push((y + dy) * s.w + x + dx);
+  }
+  if (ring.length <= 1) return ring.length === 1;
+  const seen = new Set([ring[0]]), q = [ring[0]];
+  while (q.length) {
+    const i = q.pop(), cx = i % s.w, cy = (i / s.w) | 0;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = cx + dx, ny = cy + dy, ni = ny * s.w + nx;
+      if (!seen.has(ni) && free(nx, ny)) { seen.add(ni); q.push(ni); }
+    }
+  }
+  return ring.every(i => seen.has(i));
 }
 function ringFree(s, x, y, size) {
   for (let dy = -1; dy <= size; dy++) for (let dx = -1; dx <= size; dx++) {
@@ -231,7 +264,7 @@ function pickTarget(s, p, tc) {
 function defend(s, p, army, blds) {
   let threat = null;
   for (const u of s.units) {
-    if (!isEnemy(s, p.id, u.owner) || UNITS[u.type].classe === 'civil') continue;
+    if (!isEnemy(s, p.id, u.owner) || UNITS[u.type].classe === 'civil' || UNITS[u.type].passive) continue;
     if (blds.some(b => edgeDist(b, u.x, u.y) < 10)) { threat = u; break; }
   }
   if (!threat) return false;
@@ -261,4 +294,84 @@ function diplomacy(s, p) {
       }
     }
   }
+}
+
+// ---------------------------------------------------------- natureza: caça, lobos e terreno
+const wolves = s => s.units.filter(u => u.type === 'lobo' && !u.dead);
+function wolfNear(s, x, y, r) {
+  for (const u of s.units) if (u.type === 'lobo' && Math.abs(u.x - x) < r && Math.abs(u.y - y) < r && Math.hypot(u.x - x, u.y - y) < r) return true;
+  return false;
+}
+// bandos vivos: centro e tamanho
+function packsAlive(s) {
+  const out = [];
+  for (const pk of s.packs || []) {
+    const m = pk.members.map(id => s.ents.get(id)).filter(Boolean);
+    if (!m.length) continue;
+    out.push({ pk, m, x: m.reduce((a, u) => a + u.x, 0) / m.length, y: m.reduce((a, u) => a + u.y, 0) / m.length });
+  }
+  return out;
+}
+
+function wildlife(s, p, vills, army, tc) {
+  const ai = p.ai;
+  const cx = tc.x + tc.size / 2, cy = tc.y + tc.size / 2;
+  const fighting = v => v.order?.t === 'attack';
+
+  // 1) bandos de lobos perto da vila: só vai atrás com força suficiente (sozinho, o lobo é fraco;
+  //    em bando, mata aldeões) — exército primeiro, senão um grupo grande de aldeões
+  for (const pk of packsAlive(s)) {
+    const d = Math.hypot(pk.x - cx, pk.y - cy);
+    if (d > 18) continue;
+    const need = pk.m.length * 2;
+    const free = army.filter(u => !fighting(u));
+    if (free.length >= Math.ceil(pk.m.length * 1.2)) {
+      for (const u of free) u.order = { t: 'attack', id: pk.m[0].id }, u.path = null;
+      break;
+    }
+    // sem exército: aldeões em grupo (3 para cada lobo) só se o bando já estiver encostando na vila
+    if (d < 11 && vills.length >= pk.m.length * 3 + 4) {
+      const grp = vills.filter(v => !fighting(v)).sort((a, b) => Math.hypot(a.x - pk.x, a.y - pk.y) - Math.hypot(b.x - pk.x, b.y - pk.y)).slice(0, pk.m.length * 3);
+      if (grp.length >= need) { pk.m.forEach((w, i) => { for (const v of grp.filter((_, k) => k % pk.m.length === i)) v.order = { t: 'attack', id: w.id, back: v.order }, v.path = null; }); break; }
+    }
+  }
+
+  // 2) caça: 2 aldeões vão atrás de um cervo perto (longe de lobos); depois de matar, pegam a carne
+  ai.huntT = (ai.huntT || 0) - 1;
+  const hunters = vills.filter(v => fighting(v) && s.ents.get(v.order.id)?.type === 'cervo');
+  // só caça quando a carne já caçada perto da vila acabou (sem desperdício)
+  const meatLeft = nearestNode(s, cx, cy, 'comida', 16, t => t.res !== 'carne');
+  if (ai.huntT <= 0 && hunters.length === 0 && !meatLeft && vills.length >= 5) {
+    ai.huntT = 6;
+    let deer = null, bd = p.res.comida < 150 ? 28 : 16;
+    for (const u of s.units) {
+      if (u.type !== 'cervo') continue;
+      const d = Math.hypot(u.x - cx, u.y - cy);
+      if (d < bd && !wolfNear(s, u.x, u.y, 7)) { bd = d; deer = u; }
+    }
+    if (deer) {
+      const pool = vills.filter(v => !fighting(v) && v.order?.t !== 'build' && (!v.carry || v.carry.r === 'comida'))
+        .sort((a, b) => Math.hypot(a.x - deer.x, a.y - deer.y) - Math.hypot(b.x - deer.x, b.y - deer.y)).slice(0, 2);
+      for (const v of pool) { v.order = { t: 'attack', id: deer.id }; v.path = null; }
+    }
+  }
+  void wolves;
+}
+
+// abre espaço para construir: derruba a árvore mais perto da vila (o aldeão corta e depois tira o tronco)
+function clearLand(s, p, vills, ax, ay, r) {
+  const ai = p.ai;
+  if ((ai.clearT || 0) > s.time) return;
+  ai.clearT = s.time + 20;
+  let best = null, bd = Infinity;
+  for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+    const t = tileAt(s, ax + dx, ay + dy);
+    if (!t || t.t !== 'floresta' || !nodeOf(t)) continue;
+    const d = dx * dx + dy * dy + (t.felled ? -20 : 0); // troncos caídos primeiro
+    if (d < bd) { bd = d; best = t; }
+  }
+  if (!best) return;
+  const v = vills.filter(u => u.order?.t !== 'build' && u.order?.t !== 'attack' && !u.carry)
+    .sort((a, b) => Math.hypot(a.x - best.x, a.y - best.y) - Math.hypot(b.x - best.x, b.y - best.y))[0];
+  if (v) { v.order = { t: 'gather', x: best.x, y: best.y, res: 'madeira' }; v.path = null; }
 }

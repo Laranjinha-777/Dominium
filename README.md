@@ -34,6 +34,12 @@ node tools/rts-sim.mjs 30 minha-semente 3 medio
   Moinho (comida). Construa perto dos recursos.
 - **Casas** dão +5 de população. Treine aldeões sem parar no Centro da Vila.
 - **Fazendas** (depois do Moinho) dão comida quando as frutas acabam.
+- **Caça:** cervos fogem quando alguém chega perto, mas cansam logo; mate com aldeões e eles já
+  pegam a carne. **Lobos** andam em bando: um sozinho é fraco, mas um bando mata aldeões isolados
+  — vá em grupo ou com soldados. Lobo morto também dá carne.
+- **Árvores:** o aldeão corta, a árvore cai e fica um **tronco** (mais madeira). Tirando o tronco,
+  o chão fica limpo e dá para construir ali.
+- **Pedreiras:** regiões raras com muitas pedras juntas.
 - **Idades** (Tribal → Chefatura → Reino → Império → Metrópole): avance no Centro da Vila.
 - **Pesquisas** nos prédios: machados, picaretas, arado, forja, armaduras, flechas, veteranos...
 - **Mercado**: compra e venda de recursos por ouro (o preço muda conforme você negocia).
@@ -92,13 +98,16 @@ tools/rts-sim.mjs          partida IA x IA sem navegador
 ## Sua pixel art
 
 O mapa usa **câmera isométrica** com tiles de **32x32** (face de cima em losango de 32x16, da
-linha 8 à 24 da imagem). Solte os PNGs em `public/assets/`: o `manifest.json` é gerado sozinho
+linha 8 à 24 da imagem). Solte os PNGs em `public/assets/` (em qualquer subpasta: `terreno/`,
+`recursos/`, `animais/lobo/`...; veja `public/assets/README.md`): o `manifest.json` é gerado sozinho
 pelo Vite. Nomes com sufixo `_00`, `_01`... viram **variações** sorteadas por tile.
 
 | Grupo | Uso no jogo |
 |---|---|
 | `terrain_planicie`, `terrain_floresta`, `terrain_deserto` (+ `terrain_deserto_rachado`) | chão; colinas usam a planície tingida |
-| `terrain_pedra` + `decor_rocha_alta` | montanhas |
+| `terrain_pedra` | chão das pedreiras |
+| `arvore_*` (arvores/) | árvores das florestas: balanço, golpes, queda e tronco no chão |
+| `unit_lobo_*`, `unit_cervo_*` (animais/) | lobos e cervos (parado, andar/correr, atacar, morrer) |
 | `terrain_agua_rasa` / `terrain_agua` / `terrain_agua_funda` | água na beira / normal / funda |
 | `decor_rocha_agua`, `fx_brilho_agua` | rochas no mar e brilho animado |
 | `res_ouro`, `res_ferro`, `res_pedra` | jazidas (desenhadas 10 px acima do tile) |
@@ -112,6 +121,7 @@ jogo usa a arte provisória gerada por código.
 Unidades: pose parada `unit_<tipo>_<dir>.png` e animações em tira horizontal
 `unit_<tipo>_<animação>_<dir>.png` (quadros quadrados lado a lado; o pé é a última linha com
 pixel). Direções: `n`, `ne`, `e`, `se`, `s`, `sw`, `w`, `nw` — as que faltarem são espelhadas.
-Se o editor exporta quadros soltos (`North_0001.png`, `South-East_0002.png`...), coloque-os em
-`public/assets/` e rode `python tools/montar-tiras.py public/assets aldeao andar`: o script monta
-as tiras e guarda os originais em `art/`.
+Se o editor exporta quadros soltos (`North_0001.png`, `South-East_0002.png`...), coloque-os numa
+pasta e rode `python tools/montar-tiras.py <pasta> aldeao andar`: o script monta as tiras em
+`public/assets/unidades/aldeao/` e guarda os originais em `art/`. Para trocar o azul do macacão
+pela cor do time: `python tools/cor-do-time.py <pasta>`.

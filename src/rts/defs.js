@@ -29,6 +29,10 @@ export const NODES = {
   obsidiana: { res: 'ferro', amt: 700, rate: 0.45, nome: 'Obsidiana Sombria', raro: true },
   veu: { res: 'ouro', amt: 600, rate: 0.5, nome: 'Fragmento do Véu', raro: true, caos: true },
   fazenda: { res: 'comida', amt: 300, rate: 0.45, nome: 'Fazenda' },
+  // árvore derrubada: o tronco fica no chão até alguém tirar (aí o tile vira planície e dá para construir)
+  tronco: { res: 'madeira', amt: 40, rate: 0.5, nome: 'Tronco caído' },
+  // carcaça de animal caçado (a quantidade vem do animal: UNITS[tipo].carne)
+  carne: { res: 'comida', amt: 150, rate: 0.85, nome: 'Carne' },
 };
 
 export const AGES = [
@@ -53,6 +57,11 @@ export const UNITS = {
   ariete: { nome: 'Aríete', classe: 'cerco', hp: 175, atk: 2, arm: [0, 8], range: 0.8, rof: 3.5, speed: 0.9, los: 3, custo: { madeira: 160, ouro: 75 }, tempo: 35, age: 2, bonus: { predio: 120 } },
   campeao: { nome: 'Campeão', classe: 'inf', hp: 85, atk: 13, arm: [2, 2], range: 0.6, rof: 2, speed: 1.4, los: 5, custo: { comida: 60, ouro: 30, ferro: 20 }, tempo: 21, age: 3 },
   legiao: { nome: 'Legionário', classe: 'inf', hp: 110, atk: 16, arm: [3, 3], range: 0.6, rof: 2, speed: 1.5, los: 5, custo: { comida: 70, ouro: 40, ferro: 30 }, tempo: 22, age: 4 },
+  // animais selvagens (dono: a Natureza, id -1). Não são treinados.
+  // Lobo: fraco sozinho, perigoso em bando (mais rápido que aldeão, morde rápido).
+  lobo: { nome: 'Lobo', classe: 'animal', animal: true, hp: 18, atk: 2.5, arm: [0, 0], range: 0.6, rof: 1.2, speed: 1.9, runMult: 1.15, los: 5, custo: {}, tempo: 0, age: 99, carne: 60 },
+  // Cervo: passivo, foge quando alguém chega perto, mas cansa logo (dá para alcançar).
+  cervo: { nome: 'Cervo', classe: 'animal', animal: true, passive: true, hp: 8, atk: 0, arm: [0, 0], range: 0.5, rof: 2, speed: 1.1, runMult: 2.2, los: 5, custo: {}, tempo: 0, age: 99, carne: 150 },
   elite: { nome: 'Elite', classe: 'inf', hp: 90, atk: 12, arm: [2, 3], range: 0.7, rof: 2, speed: 1.6, los: 6, custo: { comida: 80, ouro: 60, ferro: 25 }, tempo: 28, age: 2, elite: true },
 };
 

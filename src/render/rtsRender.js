@@ -14,6 +14,7 @@ import { resourceSprite, unitSprite, rtsBuildingSprite, pickVariant, spriteGroup
 // Tamanho das unidades: a arte é desenhada com ~28 px de altura (como o aldeão).
 // 1 = tamanho cheio (padrão escolhido); 0.5 = metade, do tamanho das provisórias.
 const UNIT_SCALE = 1;
+const TREE_AX = 36, TREE_AY = 55; // base do tronco dentro do quadro 64x64 da árvore
 const OBJ_UP = 10;          // objetos (minérios, rochas, flores) sobem 10 px: a base fica no meio do losango
 const MM_W = 256, MM_H = 168; // minimapa (losango)
 const DIRS = ['e', 'se', 's', 'sw', 'w', 'nw', 'n', 'ne'];
@@ -89,7 +90,7 @@ export class RTSRenderer {
     if (t.quarry && t.t !== 'agua') return P('terrain_pedra', isoBlock('#8a8a84')); // chão de pedreira
     switch (t.t) {
       case 'planicie': return P('terrain_planicie', isoBlock(TERRAINS.planicie.cor));
-      case 'floresta': return P('terrain_floresta', isoBlock(TERRAINS.floresta.cor));
+      case 'floresta': return spriteGroup('arvore_balanco_a') ? P('terrain_planicie', isoBlock(TERRAINS.planicie.cor)) : P('terrain_floresta', isoBlock(TERRAINS.floresta.cor));
       case 'deserto': return hash2(x, y, 31) < 0.18 && spriteGroup('terrain_deserto_rachado') ? pickVariant('terrain_deserto_rachado', x, y) : P('terrain_deserto', isoBlock(TERRAINS.deserto.cor));
       case 'colina': { const gr = pickVariant('terrain_planicie', x, y); return gr ? tinted(gr, 'rgba(150,110,40,0.32)') : isoBlock(TERRAINS.colina.cor); }
       case 'montanha': return P('terrain_pedra', isoBlock(TERRAINS.montanha.cor, 12));
@@ -157,7 +158,11 @@ export class RTSRenderer {
         }
         // objetos sobre o tile
         const depth = x + y + 1;
-        if (t.t !== 'floresta' && t.res && t.amt > 0 && NODES[t.res]) {
+        if (t.t === 'floresta' && spriteGroup('arvore_balanco_a')) {
+          objs.push([depth, () => this.tree(t, cx, cy, lit, now)]);
+        } else if (t.res === 'carne' && t.amt > 0) {
+          if (t.carc && lit) objs.push([t.carc.x + t.carc.y, () => this.carcass(s, t.carc, now)]);
+        } else if (t.t !== 'floresta' && t.res && t.amt > 0 && NODES[t.res]) {
           const art = pickVariant('res_' + t.res, x, y);
           if (art) {
             objs.push([depth, () => g.drawImage(L(art), ix, iy - OBJ_UP * z, T, T)]);
@@ -239,12 +244,21 @@ export class RTSRenderer {
       const race = s.players[u.owner].race, dir = this.facing(s, u);
       const moving = u.px != null && (u.x !== u.px || u.y !== u.py);
       // andando: tira de animação (10 quadros/s, cada unidade numa fase); parado: pose
-      const art = (moving && unitDirSprite(u.type, race, dir, 'andar', s.time * 10 + u.id * 2.3)) || unitDirSprite(u.type, race, dir);
+      const art = this.pickArt(s, u, race, dir, moving);
       if (art) art.img = teamColored(art.img, s.players[u.owner].color); // magenta -> cor do povo
       if (art) this.hits.push({ kind: 'u', id: u.id, cx, cy: cy - 15 * z * UNIT_SCALE, r: 13 * z * UNIT_SCALE, depth: ix + iy, u, fx: cx, fy: cy });
       else this.hits.push({ kind: 'u', id: u.id, cx, cy: cy - us * 0.45, r: us * 0.55, depth: ix + iy, u, fx: cx, fy: cy });
       u._art = art;
       objs.push([ix + iy, () => this.unit(s, u, cx, cy, us, sel, now)]);
+    }
+    // tronco retirado e carcaça acabando: somem aos poucos
+    for (const f of s.fx) {
+      if (f.kind === 'toco' && now - f.t < 0.6 && visible(f.y * s.w + f.x)) {
+        const [tx, ty] = this.toScreen(f.x + 0.5, f.y + 0.5);
+        objs.push([f.x + f.y + 1, () => this.treeFrame('arvore_tronco', 4 + Math.min(3, Math.floor((now - f.t) / 0.15)), tx, ty, 1 - (now - f.t) / 0.6)]);
+      } else if (f.kind === 'sumir' && now - f.t < 0.6 && visible(Math.floor(f.y) * s.w + Math.floor(f.x))) {
+        objs.push([f.x + f.y, () => this.carcass(s, { ...f, t: -999 }, now, f.t)]);
+      }
     }
     // corpos que somem
     for (const f of s.fx) {
@@ -480,6 +494,62 @@ export class RTSRenderer {
     for (const b of s.buildings) if (b.owner === s.playerId && b.built >= 1) check(b, b.x + b.size / 2, b.y + b.size / 2);
     this.hpPrev = next;
     this.alerts = this.alerts.filter(a => now - a.t < 6000);
+  }
+  /** Escolhe a animação: correndo, andando, atacando ou parado (com o que existir de arte). */
+  pickArt(s, u, race, dir, moving) {
+    const t = s.time + u.id * 0.37;
+    const A = (anim, fps) => unitDirSprite(u.type, race, dir, anim, t * fps);
+    if (moving) return (u.run && A('correr', 12)) || A('andar', 10) || A('correr', 10) || unitDirSprite(u.type, race, dir);
+    if (u.order?.t === 'attack') { const a = A('atacar', 14); if (a) return a; }
+    return A('parado', 6) || unitDirSprite(u.type, race, dir) || A('parado', 0) || A('andar', 0);
+  }
+  /** Um quadro de uma tira de árvore (64x64), com a base do tronco no ponto (x, y) da tela. */
+  treeFrame(key, frame, x, y, alpha = 1, dark = false) {
+    const img = spriteGroup(key)?.[0];
+    if (!img) return;
+    const g = this.g, z = this.cam.zoom, fw = img.height, n = Math.floor(img.width / fw);
+    const src = dark ? darkened(img) : img;
+    if (alpha < 1) g.globalAlpha = Math.max(0, alpha);
+    g.drawImage(src, (Math.min(frame, n - 1) % n) * fw, 0, fw, fw, x - TREE_AX * z, y + 2 * z - TREE_AY * z, fw * z, fw * z);
+    g.globalAlpha = 1;
+  }
+  /** Árvore em pé balançando; levando golpes enquanto é cortada; caindo; tronco no chão. */
+  tree(t, cx, cy, lit, now) {
+    const h = hash2(t.x, t.y, 91);
+    if (t.felled) {
+      const e = now - (t.fallT ?? -99);
+      if (e < 0.9) this.treeFrame('arvore_queda', Math.floor(e / 0.11), cx, cy, 1, !lit);
+      else this.treeFrame('arvore_tronco', 2, cx, cy, 1, !lit);
+      return;
+    }
+    if (t.chopT != null && now - t.chopT < 0.45) {
+      const hits = spriteGroup('arvore_golpe');
+      if (hits) { const g = this.g, z = this.cam.zoom, img = hits[Math.floor(h * hits.length)], fw = img.height;
+        g.drawImage(lit ? img : darkened(img), (Math.floor(now * 16) % 8) * fw, 0, fw, fw, cx - TREE_AX * z, cy + 2 * z - TREE_AY * z, fw * z, fw * z); return; }
+    }
+    this.treeFrame(h < 0.5 ? 'arvore_balanco_a' : 'arvore_balanco_b', Math.floor(now * 5 + h * 8) % 8, cx, cy, 1, !lit);
+  }
+  /** Animal morto: toca a animação de morte e fica no último quadro (é a carne no chão). */
+  carcass(s, c, now, fadeFrom = null) {
+    const g = this.g, z = this.cam.zoom * UNIT_SCALE;
+    c.dir = c.dir || this.dirs.get(c.id) || 'se';
+    const dying = fadeFrom == null;
+    let art = dying ? null : unitDirSprite(c.type, 'humanos', c.dir, 'sumir', 0);
+    let frame, alpha = 1;
+    if (art) frame = Math.floor((now - fadeFrom) / 0.15);
+    else {
+      art = unitDirSprite(c.type, 'humanos', c.dir, 'morrer', 0);
+      if (!art) return;
+      const n = Math.floor(art.img.width / art.fw);
+      frame = dying ? Math.floor((now - c.t) * 12) : n - 1;
+      if (!dying) alpha = 1 - (now - fadeFrom) / 0.6;
+    }
+    const n = Math.floor(art.img.width / art.fw);
+    const [x, y] = this.toScreen(c.x, c.y);
+    g.save(); g.translate(x, y); if (art.flip) g.scale(-1, 1);
+    g.globalAlpha = Math.max(0, alpha);
+    g.drawImage(art.img, Math.min(frame, n - 1) * art.fw, 0, art.fw, art.fw, -art.fw / 2 * z, -art.foot * z, art.fw * z, art.fw * z);
+    g.restore(); g.globalAlpha = 1;
   }
   /** Para onde a unidade olha: para o alvo enquanto trabalha/luta, senão para onde anda. */
   facing(s, u) {
