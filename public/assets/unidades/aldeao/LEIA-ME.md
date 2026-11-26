@@ -4,7 +4,8 @@
 parado/     unit_aldeao_<dir>.png              pose parada (1 imagem por direção)
 andar/      unit_aldeao_andar_<dir>.png        tira pronta (quadros lado a lado)
 atacar/     North_0001.png, East_0005.png...   quadros soltos, do jeito que o editor exporta
-cortar/     (coloque aqui)                     derrubar árvore / arrancar mato
+andar_picareta/  unit_aldeao_andar_picareta_<dir>.png  andar com a picareta (depois de minerar)
+cortar/, minerar/, cultivar/   quadros soltos       cortar árvore, minerar, plantar
 ```
 
 **Para adicionar uma animação:** crie (ou use) a pasta com o nome dela e solte os quadros
@@ -19,7 +20,8 @@ exportados direto lá dentro: `North_0001.png`, `North-East_0001.png`, `East_000
 
 | Pasta | Quando toca |
 |---|---|
-| `andar` | andando |
+| `andar` | andando (com o machado) |
+| `andar_picareta` | andando depois de minerar (picareta na mão) |
 | `atacar` | lutando (o golpe acompanha o tempo do ataque) |
 | `cortar` | cortando árvore ou arrancando mato |
 | `minerar` | pedra, ouro, ferro |

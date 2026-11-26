@@ -15,6 +15,8 @@ import { resourceSprite, unitSprite, rtsBuildingSprite, pickVariant, spriteGroup
 // 1 = tamanho cheio (padrão escolhido); 0.5 = metade, do tamanho das provisórias.
 const UNIT_SCALE = 1;
 // animação de cada trabalho (nome da pasta em unidades/<unidade>/)
+// ferramenta que fica na mão depois de cada trabalho (pasta andar_<ferramenta>, se existir)
+const TOOL_OF = { pedra: 'picareta', ouro: 'picareta', ferro: 'picareta', madeira: null };
 const WORK_ANIM = { madeira: 'cortar', pedra: 'minerar', ouro: 'minerar', ferro: 'minerar', comida: 'coletar', fazenda: 'cultivar', build: 'construir' };
 const TREE_AX = 36, TREE_AY = 55; // base do tronco dentro do quadro 64x64 da árvore
 // tamanho das árvores (1 = tamanho da arte): 2 = imponentes (no zoom padrão, 4 px de tela por pixel)
@@ -507,7 +509,10 @@ export class RTSRenderer {
   pickArt(s, u, race, dir, moving) {
     const t = s.time + u.id * 0.37;
     const A = (anim, fps) => unitDirSprite(u.type, race, dir, anim, t * fps);
-    if (moving) return (u.run && A('correr', 12)) || A('andar', 10) || A('correr', 10) || unitDirSprite(u.type, race, dir);
+    // a ferramenta na mão segue o último trabalho: depois de minerar ele anda com a picareta;
+    // depois de cortar árvore (ou no começo), com o machado
+    if (u.working && u.working in TOOL_OF) u._tool = TOOL_OF[u.working];
+    if (moving) return (u.run && A('correr', 12)) || (u._tool && A('andar_' + u._tool, 10)) || A('andar', 10) || A('correr', 10) || unitDirSprite(u.type, race, dir);
     // trabalhando: cortar árvore/mato, minerar, coletar, plantar, construir (se houver a arte)
     if (u.working) { const a = A(WORK_ANIM[u.working] || 'trabalhar', 10) || A('trabalhar', 10); if (a) return a; }
     // atacando: o golpe acompanha o tempo entre ataques (o quadro do meio cai no acerto)
