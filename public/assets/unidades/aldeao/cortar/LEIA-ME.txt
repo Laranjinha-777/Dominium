@@ -1,3 +1,0 @@
-Solte aqui os quadros da animação de derrubar árvore do aldeão, do jeito que o editor exporta:
-North_0001.png, North-East_0001.png, East_0001.png, South-East_0001.png, South_0001.png ...
-O jogo monta a animação sozinho (e troca o azul do macacão pela cor do time).
