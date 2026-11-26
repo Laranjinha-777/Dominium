@@ -41,6 +41,9 @@ node tools/rts-sim.mjs 30 minha-semente 3 medio
   O aldeão corta, a árvore cai e fica um **tronco** (mais madeira). Tirando o tronco, o chão fica
   limpo e dá para passar e construir ali. O mapa sempre deixa trilhas entre as vilas.
 - Quem passa atrás de um prédio ou de uma árvore deixa o que está na frente **40% opaco**.
+- **Vegetação (mato):** manchas de arbustos nas planícies e na beira das florestas. Dá para andar
+  por cima, mas **não dá para construir**. Clique direito no mato com aldeões (ou botão 🌿 / `V`)
+  para limpar: eles arrancam aquele e os vizinhos, e ganham um pouco de madeira.
 - **Pedreiras:** regiões raras com muitas pedras juntas.
 - **Idades** (Tribal → Chefatura → Reino → Império → Metrópole): avance no Centro da Vila.
 - **Pesquisas** nos prédios: machados, picaretas, arado, forja, armaduras, flechas, veteranos...
@@ -66,6 +69,7 @@ node tools/rts-sim.mjs 30 minha-semente 3 medio
 | Selecionar | clique · arrastar caixa · Shift adiciona · duplo clique = todos do tipo na tela |
 | Mover / coletar / atacar / construir | clique direito (decide pelo alvo) |
 | Atacar-andando | `A` + clique |
+| Limpar vegetação | aldeões + `V` + clique (Shift mantém) ou clique direito no mato |
 | Ponto de encontro | prédio selecionado + clique direito |
 | Grupos | `Ctrl+1..9` cria · `1..9` seleciona (duas vezes centraliza) |
 | Comandos do painel | letra no canto de cada botão (ex.: `Q` aldeão, `E` casa) |

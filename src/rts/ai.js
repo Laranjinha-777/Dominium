@@ -24,6 +24,7 @@ export function aiTick(s, p) {
   const tc = blds.find(b => b.type === 'centro' && b.built >= 1);
   if (!tc) { if (army.length) defend(s, p, army, blds); return; }
   wildlife(s, p, vills, army, tc);
+  prepareLand(s, p, vills, tc);
   economy(s, p, vills, blds, tc);
   military(s, p, army, blds, tc);
   if (s.tickN % 400 < 20) diplomacy(s, p);
@@ -110,6 +111,10 @@ function economy(s, p, vills, blds, tc) {
       if (Object.entries(c).every(([k, v]) => p.res[k] >= v * 1.6)) { cmdResearch(s, b, id); break; }
     }
   }
+  // emergência: quase sem comida e ninguém coletando comida — dois aldeões largam o que fazem
+  if (p.res.comida < 100 && food === 0) {
+    for (const v of vills.filter(v => v.order?.t === 'gather' && v.order.res === 'madeira' && !v.carry).slice(0, 2)) v.order = null;
+  }
   // aldeões parados: vão para o recurso mais em falta
   const idle = vills.filter(v => !v.order);
   // proporção desejada, corrigida pelo estoque (muito de um recurso = menos gente nele)
@@ -118,12 +123,12 @@ function economy(s, p, vills, blds, tc) {
   const tot = Object.values(sh).reduce((a, b) => a + b, 0);
   for (const r in sh) sh[r] /= tot;
   const cnt = { comida: food, madeira: 0, ouro: 0, pedra: 0, ferro: 0 };
-  for (const v of vills) if (v.order?.t === 'gather' && cnt[v.order.res] != null && v.order.res !== 'comida') cnt[v.order.res]++;
+  for (const v of vills) if (v.order?.t === 'gather' && cnt[v.order.res] != null && v.order.res !== 'comida' && !v.order.clear) cnt[v.order.res]++;
   // a cada 8 s, tira um aldeão do recurso que mais sobra e põe no que mais falta
   if (s.tickN % 160 < 20) {
     let over = null, od = 1;
     for (const [r, f] of Object.entries(sh)) { const d = cnt[r] - f * vills.length; if (r !== 'comida' && d > od) { od = d; over = r; } }
-    const mover = over && vills.find(v => v.order?.t === 'gather' && v.order.res === over && !v.carry);
+    const mover = over && vills.find(v => v.order?.t === 'gather' && v.order.res === over && !v.carry && !v.order.clear);
     if (mover) { mover.order = null; cnt[over]--; idle.push(mover); }
   }
   if (!idle.length) return;
@@ -136,7 +141,13 @@ function economy(s, p, vills, blds, tc) {
       if (nt) { v.order = { t: 'gather', x: nt.x, y: nt.y, res: 'comida' }; continue; }
       const f = farms.find(f2 => f2.built >= 1 && !s.units.some(u => u.order?.t === 'farm' && u.order.id === f2.id));
       if (f) { v.order = { t: 'farm', id: f.id }; continue; }
-      if (hasBuilt(s, p.id, 'moinho') && p.res.madeira >= 60 && tryBuild(s, p, 'fazenda', [v], tc, 3, 9)) continue;
+      if (hasBuilt(s, p.id, 'moinho') && p.res.madeira >= 60) {
+        if (tryBuild(s, p, 'fazenda', [v], tc, 3, 9)) continue;
+        // sem lugar para a fazenda: esse aldeão vai limpar o mato perto do moinho (a terra vira fazenda depois)
+        const mill = blds.find(b => b.type === 'moinho' && b.built >= 1);
+        const vt = mill && nearestNode(s, mill.x + 1, mill.y + 1, 'mato', 8, t => wolfNear(s, t.x + 0.5, t.y + 0.5, 6));
+        if (vt) { v.order = { t: 'gather', x: vt.x, y: vt.y, res: 'madeira', clear: true, cx: vt.x, cy: vt.y }; continue; }
+      }
       best = 'madeira';
     }
     const anchor = nearestDrop(s, p.id, best) || tc;
@@ -366,13 +377,60 @@ function clearLand(s, p, vills, ax, ay, r) {
   let best = null, bd = Infinity;
   for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
     const t = tileAt(s, ax + dx, ay + dy);
-    if (!t || t.t !== 'floresta' || !nodeOf(t)) continue;
-    const d = dx * dx + dy * dy + (t.felled ? -20 : 0); // troncos caídos primeiro
+    if (!t || !(t.veg || t.t === 'floresta') || !nodeOf(t)) continue;
+    // custo: distância + trabalho (mato é rápido; tronco caído já está pela metade; árvore é a mais cara)
+    const d = dx * dx + dy * dy + (t.veg ? -30 : t.felled ? -10 : 10);
     if (d < bd) { bd = d; best = t; }
   }
   if (!best) return;
+  if (best.veg) { sendClearers(s, p, vills, best, 2); return; }
   // dois aldeões por vez (um corta, o outro já tira o tronco da vizinha)
   const crew = vills.filter(u => u.order?.t !== 'build' && u.order?.t !== 'attack' && !(u.order?.t === 'gather' && u.order.res === 'madeira' && Math.hypot(u.order.x - ax, u.order.y - ay) <= r))
     .sort((a, b) => Math.hypot(a.x - best.x, a.y - best.y) - Math.hypot(b.x - best.x, b.y - best.y)).slice(0, 2);
   for (const v of crew) { v.order = { t: 'gather', x: best.x, y: best.y, res: 'madeira' }; v.path = null; }
+}
+
+// ---------------------------------------------------------- terreno: limpar vegetação com estratégia
+// A cada 10 s a IA conta quantos lugares livres para uma casa existem perto do Centro da Vila.
+// Se estão acabando, manda uma pequena equipe limpar o mato — começando pelo mato mais perto do
+// centro e que encosta em chão já livre (a área construível cresce em bloco, sem buracos).
+// Quanto mais apertado, maior a equipe. Antes de avançar de idade (vem muito prédio), reforça.
+function placeableSpots(s, p, tc, r) {
+  let n = 0;
+  const cx = tc.x + 1, cy = tc.y + 1;
+  for (let dy = -r; dy <= r; dy += 2) for (let dx = -r; dx <= r; dx += 2) if (!canPlace(s, p.id, 'casa', cx + dx, cy + dy)) n++;
+  return n;
+}
+function sendClearers(s, p, vills, tile, n) {
+  const cap = Math.max(1, Math.floor(vills.length / 4)) - vills.filter(v => v.order?.clear).length;
+  n = Math.min(n, cap);
+  if (n <= 0) return 0;
+  const busy = v => v.order?.t === 'build' || v.order?.t === 'attack' || v.order?.clear;
+  const crew = vills.filter(v => !busy(v) && (!v.carry || v.carry.a < 3))
+    .sort((a, b) => Math.hypot(a.x - tile.x, a.y - tile.y) - Math.hypot(b.x - tile.x, b.y - tile.y)).slice(0, n);
+  for (const v of crew) { v.order = { t: 'gather', x: tile.x, y: tile.y, res: 'madeira', clear: true, cx: tile.x, cy: tile.y }; v.path = null; }
+  return crew.length;
+}
+function prepareLand(s, p, vills, tc) {
+  const ai = p.ai;
+  if ((ai.landT || 0) > s.time) return;
+  ai.landT = s.time + 10;
+  if (vills.length < 4 || p.res.comida < 60) return; // no começo (ou com fome), todo aldeão é economia
+  const clearing = vills.filter(v => v.order?.clear).length;
+  const free = placeableSpots(s, p, tc, 10);
+  const aging = tc.queue.some(q => q.id === 'idade');
+  const want = free < 4 ? 3 : free < 10 || aging ? 2 : free < 16 ? 1 : 0;
+  if (clearing >= want) return;
+  // mato mais perto do centro, de preferência colado em chão livre
+  const cx = tc.x + tc.size / 2, cy = tc.y + tc.size / 2;
+  let best = null, bd = Infinity;
+  for (let dy = -12; dy <= 12; dy++) for (let dx = -12; dx <= 12; dx++) {
+    const t = tileAt(s, Math.floor(cx + dx), Math.floor(cy + dy));
+    if (!t || !t.veg || t.amt <= 0 || wolfNear(s, t.x + 0.5, t.y + 0.5, 6)) continue;
+    let open = 0;
+    for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const n = tileAt(s, t.x + ox, t.y + oy); if (n && !n.veg && n.bld === -1 && n.t !== 'floresta' && n.t !== 'agua') open++; }
+    const d = Math.hypot(dx, dy) - open * 1.5;
+    if (d < bd) { bd = d; best = t; }
+  }
+  if (best) sendClearers(s, p, vills, best, want - clearing);
 }

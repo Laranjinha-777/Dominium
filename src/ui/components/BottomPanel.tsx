@@ -7,7 +7,7 @@ import {
 } from '../../rts/sim.js';
 import { useUI } from '../store';
 import {
-  selected, setSel, train, research, cancelQueue, startPlacing, stopSel, attackMode, deleteSel, marketTrade, taskText,
+  selected, setSel, train, research, cancelQueue, startPlacing, stopSel, attackMode, clearMode, deleteSel, marketTrade, taskText,
 } from '../controller';
 import { ResIcon, Y, UnitIcon, BldIcon, Bar, Cost, useGame } from './common';
 
@@ -139,6 +139,7 @@ function commands(s: any, sel: any[], p: any, setTip: (t: Tip) => void): ReactNo
     } else {
       out.push(<Cmd key="am" k="A" onClick={attackMode} setTip={setTip} tip={{ title: 'Atacar-andando', desc: 'Clique no mapa: as tropas avançam e atacam tudo pelo caminho.' }} cls="txt">⚔</Cmd>);
     }
+    if (vill) out.push(<Cmd key="clear" k="V" onClick={clearMode} setTip={setTip} tip={{ title: 'Limpar vegetação', desc: 'Clique num mato: os aldeões arrancam a vegetação (e a vizinha), liberando o chão para construir. Dá um pouco de madeira. Shift mantém o modo.' }} cls="txt">🌿</Cmd>);
     out.push(<Cmd key="stop" k={vill ? undefined : 'S'} onClick={stopSel} setTip={setTip} tip={{ title: 'Parar', desc: 'Cancela as ordens atuais.' }} cls="txt">✋</Cmd>);
     out.push(<Cmd key="del" onClick={deleteSel} setTip={setTip} tip={{ title: 'Dispensar (Del)', desc: 'Remove as unidades selecionadas.' }} cls="txt danger">🗑</Cmd>);
     return out;

@@ -7,7 +7,7 @@ import { UNITS, BUILDINGS } from './data';
 import {
   createRTS, step, DT, smartCommand, cmdMove, cmdStop, cmdBuild, cmdTrain, cmdResearch, cmdCancel, cmdRally, cmdDelete,
   canPlace, buildReqMissing, eventOptions, resolveEvent, fillText, duelOdds, declareWar, makeTruce, aiAcceptsTruce, aiAcceptsPact,
-  tribute, trade, center, tileAt,
+  tribute, trade, center, tileAt, cmdGather,
 } from '../rts/sim.js';
 import { aiTick } from '../rts/ai.js';
 import { RTSRenderer } from '../render/rtsRender.js';
@@ -206,6 +206,16 @@ export function train(b: Ent, type: string) { const err = cmdTrain(getS(), b, ty
 export function research(b: Ent, id: string) { const err = cmdResearch(getS(), b, id); if (err) toast(err); bump(); }
 export function cancelQueue(b: Ent, i: number) { cmdCancel(getS(), b, i); bump(); }
 export function stopSel() { cmdStop(getS(), myUnits()); }
+export function clearMode() { if (myUnits().some(u => UNITS[u.type].villager)) useUI.setState({ mode: 'clear', placing: null }); }
+// manda os aldeões limparem o mato no tile clicado (e no mato colado nele)
+function clearAt(wx: number, wy: number) {
+  const s = getS(), x = Math.floor(wx), y = Math.floor(wy), t = tileAt(s, x, y);
+  const vills = myUnits().filter(u => UNITS[u.type].villager);
+  if (!t?.veg) { toast('Clique num tile com vegetação.'); return false; }
+  cmdGather(s, vills, x, y);
+  marker(x + 0.5, y + 0.5, '#7dff7a');
+  return true;
+}
 export function attackMode() { if (myUnits().some(u => !UNITS[u.type].villager)) useUI.setState({ mode: 'attack', placing: null }); }
 export function deleteSel() {
   const s = getS();
@@ -316,6 +326,7 @@ function bindInput(cv: HTMLCanvasElement, minimap: HTMLCanvasElement) {
     }
     if (st.placing) { place(e.shiftKey); return; }
     if (st.mode === 'attack') { cmdMove(getS(), myUnits(), wx, wy, true); marker(wx, wy, '#ff5a4a'); useUI.setState({ mode: null }); return; }
+    if (st.mode === 'clear') { if (clearAt(wx, wy) && !e.shiftKey) useUI.setState({ mode: null }); return; }
     drag = { x: e.clientX, y: e.clientY, shift: e.shiftKey };
   });
   window.addEventListener('mousemove', e => {

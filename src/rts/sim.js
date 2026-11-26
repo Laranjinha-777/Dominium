@@ -3,7 +3,7 @@
 //  Não depende do navegador: roda no Node para testes de IA x IA.
 // =====================================================================
 import { TERRAINS, RACES, FACTIONS, AXES, CHAOS_KEYS, chaosTotal, EVENTS, EVENT_BY_ID, CIV_COLORS, raceRelation } from '../core/data.js';
-import { RNG, hashString } from '../core/rng.js';
+import { RNG, hashString, makeNoise } from '../core/rng.js';
 import { generateWorld } from '../core/world.js';
 import { RES, START_RES, NODES, AGES, UNITS, BUILDINGS, TECHS, RTS_MAPS, MAX_AI, POP_MAX, RACE_UNIT_NAMES } from './defs.js';
 import { findPath, walkable, buildGrid, unitsNear, rebuildPass, updatePass, clearLine } from './path.js';
@@ -38,6 +38,7 @@ export function createRTS(opts) {
   rebuildPass(s);
   s.players.forEach((p, i) => setupStart(s, p, world.starts[i]));
   carveTrails(s);
+  placeVegetation(s);
   spawnWildlife(s, spawnUnit);
   buildGrid(s);
   updateVision(s);
@@ -95,6 +96,20 @@ function carveTrails(s) {
   }
 }
 
+// Vegetação densa: manchas de mato nas planícies e na beira das florestas. Dá para andar,
+// mas não dá para construir em cima — é preciso mandar aldeões limparem.
+function placeVegetation(s) {
+  const noise = makeNoise(s.rng.int(1, 2 ** 30));
+  const nearStart = (x, y) => s.players.some(p => Math.max(Math.abs(p.start[0] - x), Math.abs(p.start[1] - y)) <= 4);
+  const forestAround = (x, y) => { let n = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (tileAt(s, x + dx, y + dy)?.t === 'floresta') n++; return n; };
+  for (const t of s.tiles) {
+    if ((t.t !== 'planicie' && t.t !== 'colina') || t.res || t.bld !== -1 || t.quarry || nearStart(t.x, t.y)) continue;
+    const n = noise(t.x / 6, t.y / 6, 3);
+    const edge = forestAround(t.x, t.y);
+    if (n > 0.63 || (edge && s.rng.next() < 0.14 + edge * 0.05)) { t.veg = true; t.amt = NODES.mato.amt; }
+  }
+}
+
 function nodeInit(t) {
   if (t.t === 'floresta') { t.amt = NODES.floresta.amt; if (t.res === 'madeira') t.amt = NODES.madeira.amt; return; }
   if (t.res && NODES[t.res] && TERRAINS[t.t].passavel) t.amt = NODES[t.res].amt;
@@ -103,6 +118,7 @@ function nodeInit(t) {
 // recurso coletável no tile (ou null)
 export function nodeOf(t) {
   if (!t || t.amt <= 0) return null;
+  if (t.veg) return NODES.mato;
   if (t.t === 'floresta') return t.felled ? NODES.tronco : t.res === 'madeira' ? NODES.madeira : NODES.floresta;
   return t.res ? NODES[t.res] : null;
 }
@@ -276,6 +292,7 @@ export function canPlace(s, pid, type, x, y) {
     if (!t) return 'Fora do mapa';
     if (!TERRAINS[t.t].passavel || t.t === 'floresta') return 'Terreno impróprio';
     if (t.bld !== -1) return 'Já há algo construído aqui';
+    if (t.veg) return 'Vegetação no caminho (mande aldeões limparem)';
     if (t.res && t.amt > 0) return 'Há recursos aqui';
     if (pid === s.playerId && !s.vis[t.y * s.w + t.x]) return 'Área inexplorada';
   }
@@ -345,7 +362,8 @@ export function cmdAttack(s, units, target) {
 }
 export function cmdGather(s, units, x, y) {
   const t = tileAt(s, x, y);
-  for (const u of units) if (UNITS[u.type].villager) setOrder(s, u, { t: 'gather', x: t.x, y: t.y, res: nodeOf(t)?.res });
+  const N = nodeOf(t);
+  for (const u of units) if (UNITS[u.type].villager) setOrder(s, u, N === NODES.mato ? { t: 'gather', x: t.x, y: t.y, res: 'madeira', clear: true, cx: t.x, cy: t.y } : { t: 'gather', x: t.x, y: t.y, res: N?.res });
 }
 export function cmdBuildHelp(s, units, b) {
   for (const u of units) if (UNITS[u.type].villager) {
@@ -494,7 +512,7 @@ export function nearestNode(s, x, y, res, r = 8, skip = null) {
   for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
     const t = tileAt(s, x0 + dx, y0 + dy);
     const N = nodeOf(t);
-    if (!N || (res && N.res !== res) || t === skip || t.noReach > s.time || (typeof skip === 'function' && skip(t))) continue;
+    if (!N || (res === 'mato' ? N !== NODES.mato : N === NODES.mato || (res && N.res !== res)) || t === skip || t.noReach > s.time || (typeof skip === 'function' && skip(t))) continue;
     // só recursos com um lado livre (árvore no meio da mata fechada não dá para alcançar)
     if (!reachableSide(s, t.x, t.y)) continue;
     const d = dx * dx + dy * dy;
@@ -507,6 +525,7 @@ function reachableSide(s, x, y) {
   return false;
 }
 function deplete(s, t) {
+  if (t.veg) { t.veg = false; t.amt = 0; s.fx.push({ kind: 'mato', x: t.x, y: t.y, t: s.time }); return; }
   if (t.t === 'floresta' && !t.felled) {
     // a árvore cai: fica um tronco no chão (mais um pouco de madeira) até alguém tirar
     t.felled = true; t.fallT = s.time; t.amt = NODES.tronco.amt;
@@ -572,6 +591,13 @@ function unitUpdate(s, u, dt) {
     case 'gather': {
       const t = tileAt(s, o.x, o.y);
       let N = nodeOf(t);
+      if (!N && o.clear) {
+        // limpando: segue para o mato vizinho (perto de onde mandaram limpar)
+        const nt = nearestNode(s, o.cx + 0.5, o.cy + 0.5, 'mato', 3);
+        if (nt) { u.order = { ...o, x: nt.x, y: nt.y }; u.path = null; }
+        else { u.order = u.carry ? { t: 'return', resume: null } : null; if (!u.order) idleAlert(s, u); }
+        break;
+      }
       if (!N) {
         const nt = nearestNode(s, u.x, u.y, o.res, 8);
         if (nt) { u.order = { t: 'gather', x: nt.x, y: nt.y, res: o.res }; u.path = null; }

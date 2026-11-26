@@ -31,6 +31,8 @@ export const NODES = {
   fazenda: { res: 'comida', amt: 300, rate: 0.45, nome: 'Fazenda' },
   // árvore derrubada: o tronco fica no chão até alguém tirar (aí o tile vira planície e dá para construir)
   tronco: { res: 'madeira', amt: 40, rate: 0.5, nome: 'Tronco caído' },
+  // vegetação densa (mato): não deixa construir; limpar dá um pouco de madeira e libera o chão
+  mato: { res: 'madeira', amt: 10, rate: 1.0, nome: 'Vegetação', clear: true },
   // carcaça de animal caçado (a quantidade vem do animal: UNITS[tipo].carne)
   carne: { res: 'comida', amt: 150, rate: 0.85, nome: 'Carne' },
 };

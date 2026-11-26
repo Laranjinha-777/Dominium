@@ -23,7 +23,7 @@ export function App() {
     {!opts && <Setup onStart={setOpts} />}
     {started && <><TopBar /><Objectives /><Notifications /><BottomPanel /><IdleButton /></>}
     {started && paused && <div id="paused">PAUSADO <small>(P para continuar)</small></div>}
-    {started && (placing || mode) && <div id="modehint">{placing ? 'Clique no mapa para construir · Shift mantém · botão direito/Esc cancela' : 'Clique no mapa: atacar-andando · botão direito/Esc cancela'}</div>}
+    {started && (placing || mode) && <div id="modehint">{placing ? 'Clique no mapa para construir · Shift mantém · botão direito/Esc cancela' : mode === 'clear' ? 'Clique num mato para os aldeões limparem · Shift mantém · botão direito/Esc cancela' : 'Clique no mapa: atacar-andando · botão direito/Esc cancela'}</div>}
     <canvas id="minimap" ref={mini} title="Clique para ir até lá · botão direito para mandar a seleção" style={{ display: started ? undefined : 'none' }} />
     <div id="tip" />
     <div id="toast" className={toastMsg ? 'show' : ''}>{toastMsg}</div>

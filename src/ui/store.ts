@@ -18,7 +18,7 @@ interface UIState {
   s: Game | null;
   sel: number[];          // ids das entidades selecionadas
   placing: string | null; // prédio sendo posicionado
-  mode: 'attack' | null;  // próximo clique = atacar-andando
+  mode: 'attack' | 'clear' | null;  // próximo clique = atacar-andando / limpar vegetação
   speed: number;
   paused: boolean;
   modals: ModalSpec[];

@@ -92,6 +92,7 @@ export class RTSRenderer {
   terrainImg(s, t, i) {
     const x = t.x, y = t.y, P = (name, fb) => pickVariant(name, x, y) || fb;
     if (t.quarry && t.t !== 'agua') return P('terrain_pedra', isoBlock('#8a8a84')); // chão de pedreira
+    if (t.veg) return P('terrain_floresta', isoBlock('#3f6e2e')); // vegetação densa (mato)
     switch (t.t) {
       case 'planicie': return P('terrain_planicie', isoBlock(TERRAINS.planicie.cor));
       case 'floresta': return spriteGroup('arvore_balanco_a') ? P('terrain_planicie', isoBlock(TERRAINS.planicie.cor)) : P('terrain_floresta', isoBlock(TERRAINS.floresta.cor));
@@ -183,9 +184,9 @@ export class RTSRenderer {
         } else if (t.t === 'montanha') {
           const rock = pickVariant('decor_rocha_alta', x, y);
           if (rock) objs.push([depth, () => g.drawImage(L(rock), ix, iy - OBJ_UP * z, T, T)]);
-        } else if (t.t === 'planicie' && t.bld === -1 && !t.res) {
+        } else if ((t.t === 'planicie' || t.veg) && t.bld === -1 && !t.res) {
           const h = hash2(x, y, 71);
-          const name = h < 0.05 ? 'decor_flor' : h < 0.08 ? 'decor_arbusto' : null;
+          const name = t.veg ? (h < 0.3 ? 'decor_arbusto' : h < 0.42 ? 'decor_flor' : null) : h < 0.05 ? 'decor_flor' : h < 0.08 ? 'decor_arbusto' : null;
           const art = name && pickVariant(name, x, y);
           if (art) objs.push([depth, () => g.drawImage(L(art), ix, iy - OBJ_UP * z * 0.6, T, T)]);
         }
@@ -455,11 +456,14 @@ export class RTSRenderer {
       const tx = h?.kind === 'res' ? h.x : Math.floor(gw[0]), ty = h?.kind === 'res' ? h.y : Math.floor(gw[1]);
       if (tx < 0 || ty < 0 || tx >= s.w || ty >= s.h) return;
       const t = s.tiles[ty * s.w + tx];
-      if (!t || !seen(ty * s.w + tx) || !(t.amt > 0) || !(t.t === 'floresta' || t.res)) return;
+      if (!t || !seen(ty * s.w + tx) || !(t.amt > 0) || !(t.t === 'floresta' || t.res || t.veg)) return;
       this.diamond(tx, ty, 1, 'rgba(255,255,255,0.1)', '#ffffff', 1);
+      if (t.veg) { title = 'Vegetação'; info = 'Impede construir · clique direito com aldeões para limpar'; }
+      else {
       title = t.t === 'floresta' ? 'Floresta' : RESOURCES[t.res]?.nome || NODES[t.res]?.nome || t.res;
       const n = nodeOf(t);
       info = Math.floor(t.amt) + ' de ' + (RES_INFO[n?.res]?.nome?.toLowerCase() || 'recurso');
+      }
     }
     if (!title) return;
     // etiqueta perto do cursor
@@ -649,7 +653,7 @@ export class RTSRenderer {
         if (!reveal && !s.vis[i]) continue;
         const t = s.tiles[i];
         const n = t.amt > 0 && t.t !== 'floresta' ? nodeOf(t) : null;
-        cg.fillStyle = n ? RES_INFO[n.res].cor : TERRAINS[t.t].cor;
+        cg.fillStyle = t.veg ? '#3d6a2c' : n ? RES_INFO[n.res].cor : TERRAINS[t.t].cor;
         cg.fillRect(t.x, t.y, 1, 1);
         if (s.vis[i] === 1 && !reveal) { cg.fillStyle = 'rgba(0,0,0,0.35)'; cg.fillRect(t.x, t.y, 1, 1); }
       }

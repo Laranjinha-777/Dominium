@@ -65,9 +65,9 @@ function tryGenerate(rng, w, h, nCivs, minDist) {
   }
   if (bestSize < w * h * 0.33) return null;
 
-  const landAround = t => {
+  const landAround = (t, r = 3) => {
     let n = 0;
-    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
       const x = t.x + dx, y = t.y + dy;
       if (x < 0 || y < 0 || x >= w || y >= h) continue;
       if (TERRAINS[tiles[y * w + x].t].passavel) n++;
@@ -75,7 +75,7 @@ function tryGenerate(rng, w, h, nCivs, minDist) {
     return n;
   };
   const cands = tiles.filter((t, i) => comp[i] === best && ['planicie', 'floresta', 'colina'].includes(t.t)
-    && t.x > 2 && t.y > 2 && t.x < w - 3 && t.y < h - 3 && landAround(t) >= 20);
+    && t.x > 2 && t.y > 2 && t.x < w - 3 && t.y < h - 3 && landAround(t) >= 20 && landAround(t, 6) >= 110); // espaço para a vila crescer (nada de península espremida)
   if (cands.length < nCivs * 4) return null;
 
   const starts = [];
