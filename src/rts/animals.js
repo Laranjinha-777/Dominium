@@ -38,19 +38,24 @@ function packSize(rng) {
 
 /** Cervos onde o mapa tinha "caça" e bandos de lobos longe dos inícios. */
 export function spawnWildlife(s, spawnUnit) {
-  // cervos: cada antiga caça vira um cervo sozinho (perto do início sempre; no resto, ~35%)
-  for (const t of s.tiles) {
-    if (t.res !== 'caca') continue;
-    t.res = null; t.amt = 0;
-    if (!nearStart(s, t.x, t.y, 16) && s.rng.next() > 0.35) continue;
-    const p = s.pass[t.y * s.w + t.x] ? [t.x + 0.5, t.y + 0.5] : freePoint(s, t.x + 0.5, t.y + 0.5);
-    if (!p) continue;
+  // cervos são raros: a "caça" antiga do mapa some; nascem poucos, sozinhos, longe das vilas
+  // (cerca de 1 para cada 900 tiles, nunca a menos de 12 tiles de um início) — comida de verdade
+  // vem das fazendas
+  for (const t of s.tiles) if (t.res === 'caca') { t.res = null; t.amt = 0; }
+  const deer = Math.max(3, Math.round((s.w * s.h) / 900));
+  const spots = [];
+  for (let k = 0; k < 600 && spots.length < deer; k++) {
+    const x = s.rng.int(2, s.w - 3), y = s.rng.int(2, s.h - 3);
+    if (!okTile(s, x, y) || nearStart(s, x, y, 12) || spots.some(p => Math.hypot(p[0] - x, p[1] - y) < 8)) continue;
+    spots.push([x + 0.5, y + 0.5]);
+  }
+  for (const p of spots) {
     const u = spawnUnit(s, GAIA, 'cervo', p[0], p[1]);
     u.home = p;
     u.wander = s.rng.range(2, 10);
   }
   // lobos
-  const packs = Math.max(2, Math.round((s.w * s.h) / 1500));
+  const packs = Math.max(1, Math.round((s.w * s.h) / 3200)); // poucos bandos: difíceis de achar
   const dens = [];
   for (let k = 0; k < 400 && dens.length < packs; k++) {
     const x = s.rng.int(3, s.w - 4), y = s.rng.int(3, s.h - 4);

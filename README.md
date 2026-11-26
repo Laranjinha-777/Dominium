@@ -127,7 +127,10 @@ jogo usa a arte provisória gerada por código.
 Unidades: pose parada `unit_<tipo>_<dir>.png` e animações em tira horizontal
 `unit_<tipo>_<animação>_<dir>.png` (quadros quadrados lado a lado; o pé é a última linha com
 pixel). Direções: `n`, `ne`, `e`, `se`, `s`, `sw`, `w`, `nw` — as que faltarem são espelhadas.
-Se o editor exporta quadros soltos (`North_0001.png`, `South-East_0002.png`...), coloque-os numa
+**Mais fácil:** solte os quadros soltos que o editor exporta (`North_0001.png`, `South-East_0002.png`...)
+direto numa pasta `public/assets/unidades/<unidade>/<animação>/` (ex.: `aldeao/cortar/`): o jogo monta a
+animação sozinho e troca o azul do macacão pela cor do time. Veja `public/assets/unidades/aldeao/LEIA-ME.md`.
+Ou, para gerar tiras prontas, coloque os quadros numa
 pasta e rode `python tools/montar-tiras.py <pasta> aldeao andar`: o script monta as tiras em
 `public/assets/unidades/aldeao/` e guarda os originais em `art/`. Para trocar o azul do macacão
 pela cor do time: `python tools/cor-do-time.py <pasta>`.

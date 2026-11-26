@@ -72,7 +72,15 @@ function economy(s, p, vills, blds, tc) {
   }
   // moinho e fazendas quando a comida natural acaba
   const food = vills.filter(v => (v.order?.t === 'gather' && v.order.res === 'comida') || v.order?.t === 'farm').length;
-  if (!count(blds, 'moinho') && (s.time > 240 || !nearestNode(s, tc.x + 1, tc.y + 1, 'comida', 12))) tryBuild(s, p, 'moinho', vills, tc, 3, 9);
+  if (!count(blds, 'moinho') && (vills.length >= 7 || s.time > 100 || !nearestNode(s, tc.x + 1, tc.y + 1, 'comida', 12))) tryBuild(s, p, 'moinho', vills, tc, 3, 9);
+  // fazendas antes de precisar: com o moinho pronto, mantém uma fazenda vazia esperando (para quem
+  // terminar a coleta de frutas já ir plantar) — e guarda madeira para isso
+  const farmsNow = blds.filter(b => b.type === 'fazenda');
+  const idleFarm = farmsNow.some(f => f.built < 1 || !s.units.some(u => u.order?.t === 'farm' && u.order.id === f.id));
+  if (hasBuilt(s, p.id, 'moinho') && !idleFarm && food >= farmsNow.length && farmsNow.length < 16 && p.res.madeira >= 60) {
+    const mill = blds.find(b => b.type === 'moinho' && b.built >= 1);
+    tryBuild(s, p, 'fazenda', vills, mill || tc, 2, 7);
+  }
   // prédios militares e de ideologia
   const lean = RACES[p.race].tendencia;
   const plan = [
@@ -102,6 +110,11 @@ function economy(s, p, vills, blds, tc) {
   // avanço de idade
   const nextAge = AGES[p.age + 1];
   if (nextAge && vills.length >= 14 + p.age * 7 && techAvailable(s, p, tc, 'idade') && canAfford(p, nextAge.custo)) cmdResearch(s, tc, 'idade');
+  // arado e tear têm prioridade: comida vem das fazendas
+  for (const b of blds) {
+    if (b.built < 1 || b.queue.length) continue;
+    for (const id of ['arado', 'tear']) if ((BUILDINGS[b.type].pesquisa || []).includes(id) && techAvailable(s, p, b, id) && canAfford(p, techCost(p, id)) && p.res.comida > techCost(p, id).comida + 60) { cmdResearch(s, b, id); break; }
+  }
   // pesquisas econômicas e militares quando sobra
   for (const b of blds) {
     if (b.built < 1 || b.queue.length) continue;

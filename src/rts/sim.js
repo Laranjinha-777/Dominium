@@ -168,7 +168,7 @@ function setupStart(s, p, [sx, sy]) {
     }
   };
   cluster('trigo', 5, 5, 6);
-  cluster('caca', 2, 6, 9);
+  cluster('trigo', 3, 6, 9);
   cluster('ouro', 4, 7, 9);
   cluster('pedra', 3, 8, 10);
   cluster('ferro', 2, 11, 14);
@@ -545,6 +545,7 @@ function deplete(s, t) {
 
 function unitUpdate(s, u, dt) {
   const U = UNITS[u.type], p = s.players[u.owner];
+  u.working = null;
   if (u.cd > 0) u.cd -= dt;
   if (U.animal) animalThink(s, u, dt, unitsNear, setOrder);
   let o = u.order;

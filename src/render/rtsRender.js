@@ -14,6 +14,8 @@ import { resourceSprite, unitSprite, rtsBuildingSprite, pickVariant, spriteGroup
 // Tamanho das unidades: a arte é desenhada com ~28 px de altura (como o aldeão).
 // 1 = tamanho cheio (padrão escolhido); 0.5 = metade, do tamanho das provisórias.
 const UNIT_SCALE = 1;
+// animação de cada trabalho (nome da pasta em unidades/<unidade>/)
+const WORK_ANIM = { madeira: 'cortar', pedra: 'minerar', ouro: 'minerar', ferro: 'minerar', comida: 'coletar', fazenda: 'cultivar', build: 'construir' };
 const TREE_AX = 36, TREE_AY = 55; // base do tronco dentro do quadro 64x64 da árvore
 // tamanho das árvores (1 = tamanho da arte): 2 = imponentes (no zoom padrão, 4 px de tela por pixel)
 const TREE_SCALE = 2;
@@ -360,7 +362,7 @@ export class RTSRenderer {
   unit(s, u, cx, cy, us, sel, now) {
     const g = this.g, z = this.cam.zoom, p = s.players[u.owner];
     const working = u.working && (u.order?.t === 'gather' || u.order?.t === 'farm' || u.order?.t === 'build');
-    const bob = working ? Math.abs(Math.sin(now * 8 + u.id)) * z * 1.5 : 0;
+    const bob = working && !u._art ? Math.abs(Math.sin(now * 8 + u.id)) * z * 1.5 : 0;
     // sombra / anel (elipse 2:1 = círculo no chão isométrico)
     g.fillStyle = 'rgba(0,0,0,0.35)';
     g.beginPath(); g.ellipse(cx, cy, us * 0.32, us * 0.16, 0, 0, 7); g.fill();
@@ -506,7 +508,13 @@ export class RTSRenderer {
     const t = s.time + u.id * 0.37;
     const A = (anim, fps) => unitDirSprite(u.type, race, dir, anim, t * fps);
     if (moving) return (u.run && A('correr', 12)) || A('andar', 10) || A('correr', 10) || unitDirSprite(u.type, race, dir);
-    if (u.order?.t === 'attack') { const a = A('atacar', 14); if (a) return a; }
+    // trabalhando: cortar árvore/mato, minerar, coletar, plantar, construir (se houver a arte)
+    if (u.working) { const a = A(WORK_ANIM[u.working] || 'trabalhar', 10) || A('trabalhar', 10); if (a) return a; }
+    // atacando: o golpe acompanha o tempo entre ataques (o quadro do meio cai no acerto)
+    if (u.order?.t === 'attack') {
+      const a0 = unitDirSprite(u.type, race, dir, 'atacar', 0);
+      if (a0) { const n = Math.floor(a0.img.width / a0.fw), rof = UNITS[u.type].rof || 1; return unitDirSprite(u.type, race, dir, 'atacar', Math.min(n - 1, (1 - Math.max(0, u.cd) / rof) * n)); }
+    }
     return A('parado', 6) || unitDirSprite(u.type, race, dir) || A('parado', 0) || A('andar', 0);
   }
   /** Um quadro de uma tira de árvore (64x64), com a base do tronco no ponto (x, y) da tela. */

@@ -19,20 +19,63 @@ export async function loadAssets() {
     const list = await res.json();
     // cada item é o caminho dentro de assets (ex.: "animais/lobo/unit_lobo_correr_se");
     // o nome do arquivo é a chave usada no jogo, a pasta é só organização
+    const seqs = new Map(); // animações em quadros soltos: chave da tira -> [{ n, img }]
     await Promise.all(list.map(path => new Promise(ok => {
-      const key = path.split('/').pop();
+      const parts = path.split('/'), key = parts.pop();
+      // quadro solto exportado pelo editor (ex.: unidades/aldeao/cortar/South-East_0003)
+      const fm = FRAME.exec(key);
+      const seqKey = fm && parts.length >= 2 ? `unit_${parts[parts.length - 2]}_${parts[parts.length - 1]}_${DIRK[fm[1].toLowerCase()]}` : null;
       const img = new Image();
-      img.onload = () => { external.set(key, img); ok(); };
+      img.onload = () => {
+        if (seqKey) { if (!seqs.has(seqKey)) seqs.set(seqKey, []); seqs.get(seqKey).push({ n: +fm[2], img }); }
+        else external.set(key, img);
+        ok();
+      };
       img.onerror = () => { console.warn('Sprite não encontrado:', path); ok(); };
       img.src = `assets/${path}.png`;
     })));
+    for (const [key, frames] of seqs) external.set(key, frameStrip(key, frames));
     for (const key of [...external.keys()].sort()) {
+      if (key.startsWith('unit_')) continue;
       const m = /^(.*)_(\d+)$/.exec(key);
       if (!m) continue;
       if (!groups.has(m[1])) groups.set(m[1], []);
       groups.get(m[1]).push(external.get(key));
     }
   } catch { /* sem manifesto: usa só a arte provisória */ }
+}
+// ---------------------------------------------------------- animações em quadros soltos
+// Basta soltar os quadros exportados (North_0001.png, South-East_0002.png...) numa pasta
+// unidades/<unidade>/<animação>/ — o jogo monta a tira sozinho, com quadros quadrados
+// (tamanhos diferentes são centralizados, com o pé embaixo).
+const FRAME = /^(north|north-east|east|south-east|south|south-west|west|north-west)_(\d+)$/i;
+const DIRK = { north: 'n', 'north-east': 'ne', east: 'e', 'south-east': 'se', south: 's', 'south-west': 'sw', west: 'w', 'north-west': 'nw' };
+// unidades cuja roupa azul vira cor do time sozinha (o macacão do aldeão)
+const TEAM_BLUE = new Set(['aldeao']);
+function frameStrip(key, frames) {
+  frames.sort((a, b) => a.n - b.n);
+  const side = Math.max(...frames.map(f => Math.max(f.img.width, f.img.height)));
+  const c = document.createElement('canvas'); c.width = side * frames.length; c.height = side;
+  const g = c.getContext('2d');
+  frames.forEach((f, k) => g.drawImage(f.img, k * side + Math.floor((side - f.img.width) / 2), side - f.img.height));
+  const unit = key.split('_')[1];
+  if (TEAM_BLUE.has(unit)) blueToTeam(g, c.width, c.height);
+  return c;
+}
+// azul do macacão -> 4 tons de magenta (pelo brilho); o contorno quase preto fica como está
+function blueToTeam(g, w, h) {
+  const d = g.getImageData(0, 0, w, h), px = d.data;
+  for (let i = 0; i < px.length; i += 4) {
+    if (!px[i + 3]) continue;
+    const r = px[i] / 255, gg = px[i + 1] / 255, b = px[i + 2] / 255, mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), v = mx, sat = mx ? (mx - mn) / mx : 0;
+    if (mx === mn || sat < 0.2 || v < 0.26) continue;
+    let hue = mx === r ? (gg - b) / (mx - mn) : mx === gg ? 2 + (b - r) / (mx - mn) : 4 + (r - gg) / (mx - mn);
+    hue = ((hue / 6) % 1 + 1) % 1;
+    if (hue <= 0.56 || hue >= 0.72) continue;
+    const t = v > 0.6 ? [255, 128, 255] : v > 0.52 ? [255, 0, 255] : v > 0.42 ? [176, 0, 176] : [96, 0, 96];
+    px[i] = t[0]; px[i + 1] = t[1]; px[i + 2] = t[2];
+  }
+  g.putImageData(d, 0, 0);
 }
 /** Todas as variações de um grupo (ou null se você ainda não desenhou nenhuma). */
 export function spriteGroup(name) {
