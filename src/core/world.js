@@ -38,7 +38,8 @@ function tryGenerate(rng, w, h, nCivs, minDist) {
     else if (e >= hillT) t = 'colina';
     else if (m < 0.36) t = 'deserto';
     else if (m > 0.62 && e < waterT + 0.05) t = 'pantano';
-    else if (m > 0.54) t = 'floresta';
+    // florestas menores e mais abertas: na borda as árvores ficam espaçadas, no miolo mais juntas (com clareiras)
+    else if (m > 0.585) t = rng.next() < Math.min(0.85, 0.5 + (m - 0.585) * 4) ? 'floresta' : 'planicie';
     else t = 'planicie';
     tiles.push({ x, y, t, res: null, owner: -1, city: -1, v: rng.int(0, 3) });
   }
