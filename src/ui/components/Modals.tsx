@@ -3,6 +3,7 @@
 import { RACES, FACTIONS, AXES } from '../data';
 import { AGES, UNITS } from '../data';
 import { factionOf, factionScores, leaderTitle, clock, armyPower } from '../../rts/sim.js';
+import { topDeeds } from '../../rts/deeds.js';
 import { useUI, type ModalSpec } from '../store';
 import { diplomacy } from '../controller';
 import { Window, Bar, Html, ResIcon, useGame } from './common';
@@ -121,7 +122,7 @@ function SocietyModal({ close }: { close: () => void }) {
   return <Window title="Sociedade" wide onClose={close}>
     <div className="cols">
       <div>
-        {F ? <FactionCard F={F} p={p} /> : <div className="faccard"><h3>Sem forma definida</h3><p>Seu povo ainda não se cristalizou numa ideologia. Os prédios que você escolhe e as decisões dos eventos vão empurrá-lo para algum caminho. A partir da Chefatura, ele pode virar uma facção.</p></div>}
+        {F ? <FactionCard F={F} p={p} /> : <div className="faccard"><h3>Sem forma definida</h3><p>Seu povo ainda não se cristalizou numa ideologia. Tudo o que ele faz vai empurrá-lo para algum caminho: guerras e massacres, pactos e traições, caça, fazendas, ouro, pesquisas, os prédios e as escolhas dos eventos. A partir da Chefatura, ele pode virar uma facção.</p></div>}
         <p className="small"><b>{leaderTitle(p)}:</b> {p.commander.nome}</p>
         {p.mods.length > 0 && <p className="small"><b>Efeitos ativos:</b> {p.mods.map((m: any) => m.src).join(', ')}</p>}
         <h4>Caminhos possíveis</h4>
@@ -135,7 +136,10 @@ function SocietyModal({ close }: { close: () => void }) {
       <div>
         <h4>Eixos ideológicos</h4>
         {axes.map(([k, v]) => <div key={k} className="axis"><span>{AXES[k].nome}</span><Bar v={v / max * 100} color={AXES[k].cor} /><i>{v.toFixed(1)}</i></div>)}
-        <p className="muted small">Templos puxam para a Fé, bibliotecas para a Razão, ferrarias e quartéis para o Belicismo, mercados para o Comércio, altares para o Caos.</p>
+        <h4>O que moldou seu povo</h4>
+        {topDeeds(p).length ? topDeeds(p).map((d: any) => <div key={d.key} className="small deed"><b>{d.nome}</b> <span className="muted">({Math.floor(d.qtd)}{d.unid ? ' de ' + d.unid : 'x'})</span> → {d.axes.map((a: string) => AXES[a]?.nome).filter(Boolean).join(', ')}</div>)
+          : <p className="muted small">Ainda nada marcante. Tudo conta: guerras, massacres, pactos, traições, tributos, caça, fazendas, ouro, pesquisas, exército grande, riqueza parada, aldeões ociosos.</p>}
+        <p className="muted small">Também puxam: os prédios (templo → Fé, biblioteca → Razão, quartel → Belicismo, mercado → Comércio, altar → Caos) e as escolhas dos eventos.</p>
       </div>
     </div>
   </Window>;

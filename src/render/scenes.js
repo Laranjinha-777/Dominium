@@ -4,12 +4,11 @@
 //  sprites do mapa (ou a sua arte, se estiver em /assets).
 // =====================================================================
 import { TERRAINS, RACES } from '../core/data.js';
-import { unitSprite, citySprite } from './sprites.js';
+import { unitSprite } from './sprites.js';
 import { leaderTitle, duelOdds } from '../rts/sim.js';
 
 const W = 320, H = 180, GROUND = 150;
 const KEY = 'dominium.cenas';
-export function scenesEnabled() { try { return localStorage.getItem(KEY) !== '0'; } catch { return true; } }
 export function setScenesEnabled(v) { try { localStorage.setItem(KEY, v ? '1' : '0'); } catch { /* sem storage */ } }
 
 const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -236,58 +235,6 @@ function drawHeart(g, x, y, full) {
   if (full) { g.fillStyle = '#ff9aa0'; g.fillRect(x + 1, y + 1, 1, 1); }
 }
 
-// ------------------------------------------------------------ BATALHA
-export async function playBattle(s, b) {
-  if (!b || !b.d) return;
-  const A = s.civs[b.a.civ], D = s.civs[b.d.civ];
-  const night = A.race === 'vampiros' || D.race === 'vampiros';
-  const st = new Stage({ title: `<span style="color:${A.color}">${esc(A.nome)}</span> ⚔ <span style="color:${D.color}">${esc(D.nome)}</span>`, terrain: b.terrain, night });
-  const a = st.actor(unitSprite(b.a.type, A.color, A.race), -40, GROUND, { scale: 6, hud: 'left', name: b.a.name, color: A.color, hp: b.a.hp0 });
-  const isCity = b.d.kind === 'city';
-  const d = isCity
-    ? st.actor(citySprite(D.era, D.color, D.race), 380, GROUND, { scale: 7, hud: 'right', name: `${b.d.name} (muralhas)`, color: D.color, hp: b.d.hp0 })
-    : st.actor(unitSprite(b.d.type, D.color, D.race), 380, GROUND, { scale: 6, flip: true, hud: 'right', name: b.d.name, color: D.color, hp: b.d.hp0 });
-  const ratio = b.a.str / Math.max(0.1, b.d.str);
-  st.caption(`<b>${esc(b.a.name)}</b> <small>força ${b.a.str.toFixed(1)}</small> ataca <b>${esc(b.d.name)}</b> <small>força ${b.d.str.toFixed(1)}</small>
-    — ${ratio >= 1.3 ? '<span class="good">vantagem nossa</span>' : ratio >= 0.85 ? 'luta equilibrada' : '<span class="bad">luta arriscada</span>'}`);
-  await Promise.all([st.tween(a, { x: 80 }, 550), st.tween(d, { x: isCity ? 250 : 240 }, 550)]);
-  await st.wait(250);
-
-  const dmgD = Math.max(0, b.d.hp0 - b.d.hp1), dmgA = Math.max(0, b.a.hp0 - b.a.hp1);
-  const parts = [0.45, 0.35, 0.2];
-  const rounds = b.d.kind === 'civis' ? 1 : 3;
-  for (let i = 0; i < rounds; i++) {
-    await st.tween(a, { x: d.x - (isCity ? 70 : 52), dy: -6 }, 170, 'in');
-    a.dy = 0;
-    st.hit(d, Math.round(dmgD * parts[i] + (i === rounds - 1 && rounds === 1 ? dmgD * 0.55 : 0)));
-    await st.tween(a, { x: 80 }, 230);
-    if (i === rounds - 1 && b.morreuD) break;
-    if (b.d.kind === 'civis') break;
-    if (isCity) await st.projectile(d.x - 24, GROUND - 70, a.x + 8, GROUND - 50, '#ffd04a');
-    else await st.tween(d, { x: a.x + 52, dy: -6 }, 170, 'in');
-    d.dy = 0;
-    st.hit(a, Math.round(dmgA * parts[i]), '#ffb04a');
-    if (!isCity) await st.tween(d, { x: 240 }, 230);
-    await st.wait(140);
-  }
-  a.hp = b.a.hp1; d.hp = b.d.hp1;
-  let result;
-  if (b.morreuD && b.d.kind !== 'city') { await st.fall(d, -1); result = `<b class="good">Vitória!</b> ${esc(b.d.name)} foi destruído.`; }
-  if (b.morreuA) { await st.fall(a); result = `<b class="bad">${esc(b.a.name)} tombou em combate.</b>`; }
-  if (b.capturou) {
-    st.burst(d.x, GROUND - 60, '#ff9a2a', 30, 4);
-    d.flagColor = A.color;
-    await st.tween(d, { flagY: 0 }, 600);
-    st.float('CIDADE TOMADA!', d.x, GROUND - 100, '#ffe14a', 10);
-    result = `<b class="good">${esc(b.d.name)} caiu!</b>`;
-  }
-  if (!result) result = isCity ? `${esc(b.d.name)} resiste — muralhas em ${Math.round(b.d.hp1)}%. Continue atacando para tomá-la.` : `Os dois lados recuam feridos. ${esc(b.d.name)}: ${Math.round(b.d.hp1)}% de vida.`;
-  st.skip = false;
-  st.caption(result);
-  await st.buttons([{ label: 'Continuar', cls: 'primary' }]);
-  st.close();
-}
-
 // ------------------------------------------------------------ DUELO (interativo)
 const MOVES = {
   forte: { nome: 'Golpe forte', icon: '⚔', vence: 'finta', dano: 2, tell: 'ergue a arma bem alto e respira fundo...' },
@@ -374,39 +321,4 @@ export async function playDuel(s, { civ, foe = null }) {
   await st.buttons([{ label: 'Continuar', cls: 'primary' }]);
   st.close();
   return won;
-}
-
-// ------------------------------------------------------------ ESPIONAGEM
-const OP_NOMES = { assassinar: 'Assassinato', sabotar: 'Sabotagem', revolta: 'Incitar revolta' };
-export async function playSpy(s, { civ, target, op, city, res }) {
-  const st = new Stage({ title: `${OP_NOMES[op]} em ${esc(city?.nome || target.nome)}`, terrain: 'planicie', night: true });
-  const cityA = st.actor(citySprite(target.era, target.color, target.race), 282, GROUND - 4, { scale: 6 });
-  const guard = st.actor(unitSprite('guerreiro', target.color, target.race), 196, GROUND, { scale: 4, flip: true });
-  const leader = op === 'assassinar' ? st.actor(unitSprite('elite', target.color, target.race), 232, GROUND, { scale: 4, flip: true }) : null;
-  const ag = st.actor(unitSprite('agente', civ.color, civ.race), -20, GROUND, { scale: 4 });
-  st.caption(`Sob a noite, nosso agente se aproxima de ${esc(city?.nome || target.nome)}...`);
-  for (const x of [30, 70, 110, 150]) {
-    await st.tween(ag, { x, dy: -5 }, 220, 'out'); await st.tween(ag, { dy: 0 }, 120, 'in');
-    await st.wait(160);
-  }
-  if (res.ok) {
-    await st.tween(ag, { x: (leader ? leader.x : 230) - 20 }, 200, 'in');
-    if (op === 'assassinar') { st.hit(leader, null); st.burst(leader.x, GROUND - 30, '#c81818', 25, 3); await st.fall(leader, -1); }
-    else if (op === 'sabotar') { cityA.flash = 1; for (let i = 0; i < 4; i++) { st.burst(250 + i * 10, GROUND - 40, i % 2 ? '#ff9a2a' : '#ffd04a', 14, 3); await st.wait(120); } }
-    else { for (let i = 0; i < 6; i++) { st.float('!', 230 + Math.random() * 70, GROUND - 60 - Math.random() * 20, '#ff5a4a', 12); await st.wait(90); } }
-    st.burst(ag.x, GROUND - 20, '#7a4aa0', 20, 2);
-    await st.tween(ag, { x: -30, alpha: 0.4 }, 500, 'in');
-  } else {
-    guard.flip = false;
-    st.float('!', guard.x, GROUND - 76, '#ff3a3a', 14);
-    await st.wait(300);
-    await st.tween(guard, { x: ag.x + 30 }, 250, 'in');
-    st.hit(ag, null);
-    await st.fall(ag);
-  }
-  if (res.found && res.ok) { guard.flip = false; st.float('!', guard.x, GROUND - 76, '#ff3a3a', 14); }
-  st.skip = false;
-  st.caption(`${res.ok ? '<b class="good">Sucesso.</b>' : '<b class="bad">Fracasso.</b>'} ${esc(res.msg)}`);
-  await st.buttons([{ label: 'Continuar', cls: 'primary' }]);
-  st.close();
 }

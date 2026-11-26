@@ -1,11 +1,13 @@
 // Peças pequenas reutilizadas pela interface: ícones de pixel, barras, janela.
 import type { ReactNode } from 'react';
 import { RES_INFO } from '../data';
-import { yieldIconURL, materialIconURL, unitIconURL, rtsBuildingIconURL } from '../../render/sprites.js';
+import { yieldIconURL, materialIconURL, unitIconURL, rtsBuildingIconURL, hasSprite } from '../../render/sprites.js';
 import { useUI } from '../store';
 
 const RES_ICON: Record<string, () => string> = {
-  comida: () => yieldIconURL('food'), ouro: () => yieldIconURL('gold'),
+  // sua arte (assets/materiais/mat_<recurso>.png) quando existir; senão o ícone provisório
+  comida: () => hasSprite('mat_comida') ? materialIconURL('comida') : yieldIconURL('food'),
+  ouro: () => hasSprite('mat_ouro') ? materialIconURL('ouro') : yieldIconURL('gold'),
   madeira: () => materialIconURL('madeira'), pedra: () => materialIconURL('pedra'), ferro: () => materialIconURL('ferro'),
 };
 export const ResIcon = ({ k }: { k: string }) => <img className="yi" src={RES_ICON[k]()} alt="" title={(RES_INFO as any)[k].nome} />;

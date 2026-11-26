@@ -8,6 +8,9 @@ import { generateWorld } from '../core/world.js';
 import { RES, START_RES, NODES, AGES, UNITS, BUILDINGS, TECHS, RTS_MAPS, MAX_AI, POP_MAX, RACE_UNIT_NAMES } from './defs.js';
 import { findPath, walkable, buildGrid, unitsNear, rebuildPass, updatePass, clearLine } from './path.js';
 import { GAIA, makeGaia, spawnWildlife, animalThink, makeCarcass } from './animals.js';
+import { deed as deedRaw, habitsTick } from './deeds.js';
+// registra um feito do povo (a sociedade muda pelo que ele faz)
+const deed = (s, p, key, qty = 1) => deedRaw(s, p, key, qty, gainAxes, chron, feed);
 
 export const DT = 0.05;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -317,6 +320,19 @@ export function buildReqMissing(s, pid, type) {
 function kill(s, e, by = null) {
   if (e.dead) return;
   e.dead = true;
+  const killer = by != null && by >= 0 ? s.players[by] : null, victim = s.players[e.owner];
+  if (killer && killer !== victim) {
+    if (e.kind === 'u' && UNITS[e.type].animal) deed(s, killer, e.type === 'lobo' ? 'cacar_lobo' : 'cacar_cervo');
+    else if (e.kind === 'u') {
+      const civil = UNITS[e.type].villager;
+      deed(s, killer, civil ? 'matar_aldeao' : 'matar_soldado');
+      deed(s, victim, civil ? 'perder_povo' : 'perder_soldado');
+      if (!victim.gaia) victim.rel[by] = clamp((victim.rel[by] ?? 0) - (civil ? 3 : 0.5), -100, 100);
+    } else if (e.built >= 1) {
+      deed(s, killer, 'destruir_predio');
+      if (!victim.gaia) victim.rel[by] = clamp((victim.rel[by] ?? 0) - 4, -100, 100);
+    }
+  }
   s.ents.delete(e.id);
   const p = s.players[e.owner];
   if (e.kind === 'u') {
@@ -617,7 +633,9 @@ function unitUpdate(s, u, dt) {
         u.carry.a += amt;
         u.working = N.res;
         if (t.t === 'floresta') t.chopT = s.time;
-        if (N.caos) for (const k of CHAOS_KEYS) gainAxes(p, k, amt * 0.004);
+        if (N.caos) deed(s, p, 'colher_veu', amt);
+        else if (N.res === 'ouro') deed(s, p, 'minerar_ouro', amt);
+        else if (N.res === 'madeira') deed(s, p, 'derrubar_mata', amt);
         if (t.amt <= 0) deplete(s, t);
       } else {
         moveToward(s, u, dt, { x: t.x, y: t.y }, t.x + 0.5, t.y + 0.5);
@@ -640,6 +658,7 @@ function unitUpdate(s, u, dt) {
       if (Math.hypot(cx - u.x, cy - u.y) <= 1.1) {
         const amt = Math.min(NODES.fazenda.rate * gatherMult(p, 'comida') * dt, b.farmAmt);
         b.farmAmt -= amt;
+        deed(s, p, 'cultivar', amt);
         if (!u.carry) u.carry = { r: 'comida', a: 0 };
         u.carry.a += amt;
         u.working = 'fazenda';
@@ -869,6 +888,7 @@ function finishTech(s, p, id, b) {
     return;
   }
   p.ups.add(id);
+  deed(s, p, 'pesquisar');
   if (id === 'tear') for (const u of s.units) if (u.owner === p.id && UNITS[u.type].villager) { u.maxhp += 15; u.hp += 15; }
   if (id === 'veteranos') for (const u of s.units) if (u.owner === p.id && UNITS[u.type].classe === 'inf') { const st = unitStats(s, p.id, u.type, u); u.hp = u.hp * st.hp / u.maxhp; u.maxhp = st.hp; }
   feed(s, p.id, `Pesquisa concluída: ${TECHS[id].nome}.`, 'bom', center(b));
@@ -983,6 +1003,7 @@ function applyEffects(s, p, ef, ctx) {
 }
 
 function ideologyTick(s, p) {
+  habitsTick(s, p, s.units, { isVillager: u => UNITS[u.type].villager, deed: (pp, k, q) => deed(s, pp, k, q) });
   // cada prédio puxa a sociedade um pouco por segundo
   for (const b of s.buildings) {
     if (b.owner !== p.id || b.built < 1) continue;
@@ -1023,6 +1044,8 @@ export function setStatus(s, a, b, st) { a.diplo[b.id] = st; b.diplo[a.id] = st;
 export function declareWar(s, a, b) {
   const prev = a.diplo[b.id];
   setStatus(s, a, b, 'guerra');
+  deed(s, a, 'declarar_guerra');
+  if (prev === 'pacto' || prev === 'tregua') deed(s, a, 'trair_pacto');
   b.rel[a.id] = clamp(b.rel[a.id] - 30, -100, 100);
   if (prev === 'pacto' || prev === 'tregua') for (const c of s.players) if (c !== a && c !== b) c.rel[a.id] = clamp(c.rel[a.id] - 15, -100, 100);
   chron(s, a, `Declarou guerra a ${b.nome}.`, true); chron(s, b, `${a.nome} nos declarou guerra.`, true);
@@ -1030,6 +1053,7 @@ export function declareWar(s, a, b) {
 }
 export function makeTruce(s, a, b, kind = 'tregua') {
   setStatus(s, a, b, kind);
+  deed(s, a, 'fazer_paz'); deed(s, b, 'fazer_paz');
   for (const u of s.units) if ((u.owner === a.id || u.owner === b.id) && u.order?.t === 'attack') { const t = s.ents.get(u.order.id); if (t && (t.owner === a.id || t.owner === b.id)) u.order = null; }
   chron(s, a, `${kind === 'pacto' ? 'Pacto de paz' : 'Trégua'} com ${b.nome}.`, true); chron(s, b, `${kind === 'pacto' ? 'Pacto de paz' : 'Trégua'} com ${a.nome}.`, true);
   if (a.id === s.playerId || b.id === s.playerId) feed(s, null, `${a.nome} e ${b.nome}: ${kind === 'pacto' ? 'PACTO DE PAZ' : 'trégua'}.`, 'grande');
@@ -1055,6 +1079,7 @@ export function armyPower(s, pid) {
 export function tribute(s, a, b, k, amt) {
   if (a.res[k] < amt) return false;
   a.res[k] -= amt; b.res[k] += amt;
+  deed(s, a, 'dar_tributo'); deed(s, b, 'receber_tributo');
   b.rel[a.id] = clamp(b.rel[a.id] + amt / (k === 'ouro' ? 4 : 8), -100, 100);
   return true;
 }

@@ -56,6 +56,11 @@ node tools/rts-sim.mjs 30 minha-semente 3 medio
 - Vitória: destruir todos os povos **ou** ter Pacto de Paz com todos os que restarem.
 
 **Sua sociedade (o diferencial)**
+- **O que o povo faz molda quem ele é** (vale para você e para a IA): matar soldados puxa para o
+  Belicismo; massacrar aldeões, para a Carnificina; trair pactos, para os Sussurros; fazer a paz, para a
+  Integração; caçar lobos, para a Selvageria; fazendas, para a Ordem; ouro, para o Comércio; pesquisas,
+  para a Razão; exército grande, riqueza parada e aldeões ociosos também contam. Quem sofre um
+  massacre passa a odiar o agressor. O painel **Sociedade** mostra o que mais moldou seu povo.
 - Cada prédio puxa a ideologia: templos → Fé, bibliotecas → Razão, ferrarias/quartéis → Belicismo,
   mercados → Comércio, altares → Caos, câmaras de sangue (vampiros) → Sangue.
 - **Eventos** com escolhas aparecem durante a partida (o jogo pausa). Alguns viram **duelos** que você luta.
