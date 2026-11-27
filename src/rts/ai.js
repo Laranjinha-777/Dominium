@@ -165,13 +165,19 @@ function economy(s, p, vills, blds, tc) {
       }
       best = 'madeira';
     }
+    // madeira já sobrando: não derruba floresta à toa — limpa mato perto da vila (espaço para crescer) ou espera
+    if (best === 'madeira' && p.res.madeira > 1500) {
+      const vt = nearestNode(s, tc.x + 1.5, tc.y + 1.5, 'mato', 12, t => wolfNear(s, t.x + 0.5, t.y + 0.5, 6));
+      if (vt) v.order = { t: 'gather', x: vt.x, y: vt.y, res: 'madeira', clear: true, cx: vt.x, cy: vt.y };
+      continue;
+    }
     const anchor = nearestDrop(s, p.id, best) || tc;
     const safe = t => wolfNear(s, t.x + 0.5, t.y + 0.5, 6);
     const ax = anchor.x + anchor.size / 2, ay = anchor.y + anchor.size / 2;
     const log = best === 'madeira' ? nearestNode(s, ax, ay, 'madeira', 14, t => !t.felled || safe(t)) : null;
     const nt = log || nearestNode(s, ax, ay, best, 14, safe) || nearestNode(s, tc.x + 1, tc.y + 1, best, 24, safe);
     if (nt) v.order = { t: 'gather', x: nt.x, y: nt.y, res: best };
-    else {
+    else if (p.res.madeira < 1500) {
       const wood = nearestNode(s, v.x, v.y, 'madeira', 24);
       if (wood) v.order = { t: 'gather', x: wood.x, y: wood.y, res: 'madeira' };
     }

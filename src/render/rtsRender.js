@@ -513,6 +513,11 @@ export class RTSRenderer {
       const tx = h?.kind === 'res' ? h.x : Math.floor(gw[0]), ty = h?.kind === 'res' ? h.y : Math.floor(gw[1]);
       if (tx < 0 || ty < 0 || tx >= s.w || ty >= s.h) return;
       const t = s.tiles[ty * s.w + tx];
+      if (t && seen(ty * s.w + tx) && t.muda && !t.res) { // muda crescendo
+        this.diamond(tx, ty, 1, 'rgba(255,255,255,0.1)', '#ffffff', 1);
+        const left = Math.max(0, MUDA_TEMPO - (s.time - t.muda.t0));
+        title = t.muda.oak ? 'Muda de carvalho' : 'Muda de árvore'; info = left > 0 ? 'Vira árvore em ' + Math.ceil(left / 60) + ' min' : 'Vai virar árvore assim que o chão ficar livre';
+      } else {
       if (!t || !seen(ty * s.w + tx) || !(t.amt > 0) || !(t.t === 'floresta' || t.res || t.veg)) return;
       this.diamond(tx, ty, 1, 'rgba(255,255,255,0.1)', '#ffffff', 1);
       if (t.veg) { title = 'Vegetação'; info = 'Impede construir · clique direito com aldeões para limpar'; }
@@ -520,6 +525,7 @@ export class RTSRenderer {
       title = t.t === 'floresta' ? 'Floresta' : RESOURCES[t.res]?.nome || NODES[t.res]?.nome || t.res;
       const n = nodeOf(t);
       info = Math.floor(t.amt) + ' de ' + (RES_INFO[n?.res]?.nome?.toLowerCase() || 'recurso');
+      }
       }
     }
     if (!title) return;
