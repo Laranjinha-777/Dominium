@@ -9,7 +9,7 @@ import { TERRAINS, RESOURCES } from '../core/data.js';
 import { BUILDINGS, NODES, RES_INFO, UNITS } from '../rts/defs.js';
 import { nodeOf, unitName } from '../rts/sim.js';
 import { hash2 } from '../core/rng.js';
-import { resourceSprite, unitSprite, rtsBuildingSprite, pickVariant, spriteGroup, isoBlock, darkened, tinted, isExternal, unitDirSprite, outlined, teamColored, resourceIcon } from './sprites.js';
+import { resourceSprite, unitSprite, rtsBuildingSprite, pickVariant, spriteGroup, isoBlock, darkened, tinted, isExternal, unitDirSprite, outlined, teamColored, resourceIcon, bldFrame } from './sprites.js';
 
 // Tamanho das unidades: a arte é desenhada com ~28 px de altura (como o aldeão).
 // 1 = tamanho cheio (padrão escolhido); 0.5 = metade, do tamanho das provisórias.
@@ -18,6 +18,7 @@ const UNIT_SCALE = 1;
 // e some com a tira 'sumir' em BODY_FADE s. A sombra dessas tiras desce DEATH_SHADOW px abaixo
 // dos pés, então o pé de verdade fica essa quantidade acima da última linha da tira.
 const DEATH_FPS = 12, BODY_STAYS = 8, BODY_FADE = 0.6, DEATH_SHADOW = 2;
+const BLD_FPS = 8; // prédios animados (moinho girando, fumaça, estandartes)
 // animação de cada trabalho (nome da pasta em unidades/<unidade>/)
 // ferramenta que fica na mão depois de cada trabalho (pasta andar_<ferramenta>, se existir)
 const TOOL_OF = { pedra: 'picareta', ouro: 'picareta', ferro: 'picareta', madeira: null };
@@ -233,7 +234,8 @@ export class RTSRenderer {
         objs.push([depth, () => this.bldOverlay(b, p, sel, ccx, by - n * HH * 1.6, n * HW * 1.2)]);
         continue;
       }
-      const img = rtsBuildingSprite(b.type, p.color, p.age, p.race);
+      // arte em tira = prédio animado (BLD_FPS quadros/s, cada prédio numa fase); só anima pronto
+      const img = bldFrame(rtsBuildingSprite(b.type, p.color, p.age, p.race), n, b.built < 1 ? 0 : now * BLD_FPS + b.id * 1.7);
       let w, h;
       if (isExternal(img)) { w = n * 2 * HW; h = img.height * (w / img.width); }
       else { w = n * 2 * HW * 0.8; h = w; }
@@ -365,7 +367,7 @@ export class RTSRenderer {
       const { type, x, y, ok } = ui.ghost, B = BUILDINGS[type], p = s.players[s.playerId], n = B.size;
       this.diamond(x, y, n, ok ? 'rgba(80,255,120,0.25)' : 'rgba(255,60,60,0.35)', ok ? '#7dff7a' : '#ff5a4a', 2);
       if (type !== 'fazenda') {
-        const img = rtsBuildingSprite(type, p.color, p.age, p.race);
+        const img = bldFrame(rtsBuildingSprite(type, p.color, p.age, p.race), n, 0);
         const [bx, by] = this.toScreen(x + n, y + n), [ccx] = this.toScreen(x + n / 2, y + n / 2);
         let w, h;
         if (isExternal(img)) { w = n * 2 * HW; h = img.height * (w / img.width); } else { w = n * 2 * HW * 0.8; h = w; }

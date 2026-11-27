@@ -158,7 +158,25 @@ export function resourceIcon(r) {
 }
 /** Existe arte sua com esse nome? */
 export const hasSprite = key => external.has(key);
-export const isExternal = img => typeof HTMLImageElement !== 'undefined' && img instanceof HTMLImageElement;
+// cópias feitas a partir da sua arte (cor do time, quadros de uma tira) continuam contando como arte externa
+const EXT = new WeakSet();
+export const isExternal = img => (typeof HTMLImageElement !== 'undefined' && img instanceof HTMLImageElement) || EXT.has(img);
+// ---------------------------------------------------------- prédios animados
+// A arte de um prédio pode ser uma tira de quadros lado a lado (cada um com size*32 px de largura):
+// devolve o quadro t (t cresce com o tempo; cada quadro vira uma imagem comum, guardada em cache).
+const frameCache = new WeakMap();
+export function bldFrame(img, size, t) {
+  const fw = size * 32, n = Math.max(1, Math.round(img.width / fw));
+  if (n <= 1 || !isExternal(img)) return img;
+  const k = ((Math.floor(t) % n) + n) % n;
+  let arr = frameCache.get(img); if (!arr) frameCache.set(img, arr = []);
+  if (!arr[k]) {
+    const c = document.createElement('canvas'); c.width = Math.round(img.width / n); c.height = img.height;
+    c.getContext('2d').drawImage(img, -k * c.width, 0);
+    EXT.add(c); arr[k] = c;
+  }
+  return arr[k];
+}
 
 function canvas16(draw) {
   const c = document.createElement('canvas');
@@ -373,6 +391,7 @@ export function teamColored(img, color) {
       }
       if (changed) g.putImageData(data, 0, 0); else d = img; // sem magenta: usa a original
     } catch { d = img; }
+    if (d !== img && isExternal(img)) EXT.add(d);
     m.set(img, d);
   }
   return d;
