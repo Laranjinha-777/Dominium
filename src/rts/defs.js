@@ -17,7 +17,7 @@ export const START_RES = { comida: 200, madeira: 200, pedra: 100, ouro: 100, fer
 
 // recurso de cada nó do mapa: o que dá, quanto e quão rápido
 export const NODES = {
-  floresta: { res: 'madeira', amt: 120, rate: 0.55 },
+  floresta: { res: 'madeira', amt: 250, rate: 0.55 }, // com o desgaste 5x, rende 50 de madeira
   madeira: { res: 'madeira', amt: 300, rate: 0.6 }, // madeira nobre
   trigo: { res: 'comida', amt: 250, rate: 0.6, nome: 'Arbustos de frutas' },
   caca: { res: 'comida', amt: 320, rate: 0.7, nome: 'Caça' },

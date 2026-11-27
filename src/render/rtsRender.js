@@ -7,7 +7,7 @@
 // A simulação continua numa grade normal; só o desenho e o mouse são isométricos.
 import { TERRAINS, RESOURCES } from '../core/data.js';
 import { BUILDINGS, NODES, RES_INFO, UNITS } from '../rts/defs.js';
-import { nodeOf, unitName } from '../rts/sim.js';
+import { nodeOf, unitName, MUDA_TEMPO } from '../rts/sim.js';
 import { hash2 } from '../core/rng.js';
 import { resourceSprite, unitSprite, rtsBuildingSprite, pickVariant, spriteGroup, isoBlock, darkened, tinted, isExternal, unitDirSprite, outlined, teamColored, resourceIcon, bldFrame } from './sprites.js';
 
@@ -177,12 +177,17 @@ export class RTSRenderer {
         const depth = x + y + 1;
         if (t.t === 'floresta' && spriteGroup('arvore_balanco_a')) {
           if (!t.felled) {
-            const k = z * (this.treeScale ?? TREE_SCALE);
-            this.treeRects.push({ i, depth, x0: cx + (29 - TREE_AX) * k, x1: cx + (50 - TREE_AX) * k, y0: cy + 2 * z + (24 - TREE_AY) * k, y1: cy + 2 * z + (56 - TREE_AY) * k });
+            const k = z * (this.treeScale ?? TREE_SCALE), [bx0, bx1, by0] = t.res === 'madeira' ? [15, 58, 16] : [29, 50, 24];
+            this.treeRects.push({ i, depth, x0: cx + (bx0 - TREE_AX) * k, x1: cx + (bx1 - TREE_AX) * k, y0: cy + 2 * z + (by0 - TREE_AY) * k, y1: cy + 2 * z + (56 - TREE_AY) * k });
           }
           objs.push([depth, () => this.tree(t, cx, cy, lit, now, i)]);
+        } else if (t.muda && spriteGroup('arvore_crescer')) {
+          // muda crescendo: avança pelos quadros de crescimento até virar árvore
+          const key = t.muda.oak ? 'arvore_carvalho_crescer' : 'arvore_crescer', img = spriteGroup(key)?.[0];
+          const n = img ? Math.floor(img.width / img.height) : 1, f = Math.min(n - 2, Math.floor((s.time - t.muda.t0) / MUDA_TEMPO * (n - 1)));
+          objs.push([depth, () => this.treeFrame(key, Math.max(0, f), cx, cy, 1, !lit)]);
         } else if (t.res === 'carne' && t.amt > 0) {
-          if (t.carc && lit) objs.push([t.carc.x + t.carc.y, () => this.carcass(s, t.carc, now)]);
+          if (t.carc && lit) objs.push([t.carc.x + t.carc.y, () => this.carcass(s, t.carc, now, null, t.amt / (UNITS[t.carc.type]?.carne || NODES.carne.amt))]);
         } else if (t.t !== 'floresta' && t.res && t.amt > 0 && NODES[t.res]) {
           const art = pickVariant('res_' + t.res, x, y);
           if (art) {
@@ -277,7 +282,7 @@ export class RTSRenderer {
     for (const f of s.fx) {
       if (f.kind === 'toco' && now - f.t < 0.6 && visible(f.y * s.w + f.x)) {
         const [tx, ty] = this.toScreen(f.x + 0.5, f.y + 0.5);
-        objs.push([f.x + f.y + 1, () => this.treeFrame('arvore_tronco', 4 + Math.min(3, Math.floor((now - f.t) / 0.15)), tx, ty, 1 - (now - f.t) / 0.6)]);
+        objs.push([f.x + f.y + 1, () => this.treeFrame(f.oak ? 'arvore_carvalho_tronco' : 'arvore_tronco', 4 + Math.min(3, Math.floor((now - f.t) / 0.15)), tx, ty, 1 - (now - f.t) / 0.6)]);
       } else if (f.kind === 'sumir' && now - f.t < 0.6 && visible(Math.floor(f.y) * s.w + Math.floor(f.x))) {
         objs.push([f.x + f.y, () => this.carcass(s, { ...f, t: -999 }, now, f.t)]);
       }
@@ -562,7 +567,12 @@ export class RTSRenderer {
     if (u.working && u.working in TOOL_OF) u._tool = TOOL_OF[u.working];
     if (moving) return (u.run && A('correr', 12)) || (u._tool && A('andar_' + u._tool, 10)) || A('andar', 10) || A('correr', 10) || unitDirSprite(u.type, race, dir);
     // trabalhando: cortar árvore/mato, minerar, coletar, plantar, construir (se houver a arte)
-    if (u.working) { const a = A(WORK_ANIM[u.working] || 'trabalhar', 10) || A('trabalhar', 10); if (a) return a; }
+    if (u.working) {
+      // carne de caça: o aldeão agachado corta a carcaça (a carcaça vai mudando de etapa enquanto isso)
+      const o = u.order, meat = u.working === 'comida' && o?.t === 'gather' && s.tiles[o.y * s.w + o.x]?.res === 'carne';
+      const a = (meat && A('carnear', 10)) || A(WORK_ANIM[u.working] || 'trabalhar', 10) || A('trabalhar', 10);
+      if (a) return a;
+    }
     // atacando: o golpe acompanha o tempo entre ataques (o quadro do meio cai no acerto)
     if (u.order?.t === 'attack') {
       const a0 = unitDirSprite(u.type, race, dir, 'atacar', 0);
@@ -572,32 +582,32 @@ export class RTSRenderer {
   }
   /** Um quadro de uma tira de árvore (64x64), com a base do tronco no ponto (x, y) da tela. */
   treeFrame(key, frame, x, y, alpha = 1, dark = false) {
-    const img = spriteGroup(key)?.[0];
+    const img = typeof key === 'string' ? spriteGroup(key)?.[0] : key; // nome do sprite ou a própria imagem
     if (!img) return;
     const g = this.g, z = this.cam.zoom, fw = img.height, n = Math.floor(img.width / fw);
     const src = dark ? darkened(img) : img;
     if (alpha < 1) g.globalAlpha = Math.max(0, alpha);
-    const k = z * (this.treeScale ?? TREE_SCALE);
-    g.drawImage(src, (Math.min(frame, n - 1) % n) * fw, 0, fw, fw, x - TREE_AX * k, y + 2 * z - TREE_AY * k, fw * k, fw * k);
+    const k = z * (this.treeScale ?? TREE_SCALE), pad = (fw - 64) / 2; // quadros maiores (carvalho caído) mantêm a base no centro
+    g.drawImage(src, (Math.min(frame, n - 1) % n) * fw, 0, fw, fw, x - (TREE_AX + pad) * k, y + 2 * z - (TREE_AY + pad) * k, fw * k, fw * k);
     g.globalAlpha = 1;
   }
   /** Árvore em pé balançando; levando golpes enquanto é cortada; caindo; tronco no chão. */
   tree(t, cx, cy, lit, now, i) {
     const h = hash2(t.x, t.y, 91);
     const a = this.fadeAlpha('t' + i, this.fadeTrees.has(i));
+    const oak = t.res === 'madeira' && spriteGroup('arvore_carvalho_balanco'); // madeira nobre = carvalho
+    const pre = oak ? 'arvore_carvalho_' : 'arvore_';
     if (t.felled) {
       const e = now - (t.fallT ?? -99);
-      if (e < 0.9) this.treeFrame('arvore_queda', Math.floor(e / 0.11), cx, cy, 1, !lit);
-      else this.treeFrame('arvore_tronco', 2, cx, cy, 1, !lit);
+      if (e < 0.9) this.treeFrame(pre + 'queda', Math.floor(e / 0.11), cx, cy, 1, !lit);
+      else this.treeFrame(pre + 'tronco', 2, cx, cy, 1, !lit);
       return;
     }
     if (t.chopT != null && now - t.chopT < 0.45) {
-      const hits = spriteGroup('arvore_golpe');
-      if (hits) { const g = this.g, z = this.cam.zoom, img = hits[Math.floor(h * hits.length)], fw = img.height;
-        const k = z * (this.treeScale ?? TREE_SCALE);
-        g.globalAlpha = a; g.drawImage(lit ? img : darkened(img), (Math.floor(now * 16) % 8) * fw, 0, fw, fw, cx - TREE_AX * k, cy + 2 * z - TREE_AY * k, fw * k, fw * k); g.globalAlpha = 1; return; }
+      const hits = spriteGroup(pre + 'golpe');
+      if (hits) { this.treeFrame(hits[Math.floor(h * hits.length)], Math.floor(now * 16) % 8, cx, cy, a, !lit); return; }
     }
-    this.treeFrame(h < 0.5 ? 'arvore_balanco_a' : 'arvore_balanco_b', Math.floor(now * 5 + h * 8) % 8, cx, cy, a, !lit);
+    this.treeFrame(oak ? 'arvore_carvalho_balanco' : h < 0.5 ? 'arvore_balanco_a' : 'arvore_balanco_b', Math.floor(now * 5 + h * 8) % 8, cx, cy, a, !lit);
   }
   /** Opacidade de um prédio/árvore: desce suave até 40% quando alguém está atrás, volta a 100% depois. */
   fadeAlpha(key, faded) {
@@ -617,26 +627,37 @@ export class RTSRenderer {
       -art.fw / 2 * k, -(art.foot - DEATH_SHADOW) * k, art.fw * k, art.fw * k);
     g.restore(); g.globalAlpha = 1;
   }
-  /** Animal morto: toca a animação de morte e fica no último quadro (é a carne no chão). */
-  carcass(s, c, now, fadeFrom = null) {
+  /** Animal morto: toca a animação de morte e fica no chão. Enquanto os aldeões tiram a carne, mostra
+   *  a etapa do abate pela carne que resta (tira 'carcaca': inteiro -> ossada); acabou, a ossada some. */
+  carcass(s, c, now, fadeFrom = null, frac = 1) {
     const g = this.g, z = this.cam.zoom * UNIT_SCALE;
     c.dir = c.dir || this.dirs.get(c.id) || 'se';
     const dying = fadeFrom == null;
-    let art = dying ? null : unitDirSprite(c.type, 'humanos', c.dir, 'sumir', 0);
-    let frame, alpha = 1;
-    if (art) frame = Math.floor((now - fadeFrom) / 0.15);
-    else {
-      art = unitDirSprite(c.type, 'humanos', c.dir, 'morrer', 0);
+    const die = unitDirSprite(c.type, 'humanos', c.dir, 'morrer', 0);
+    const cut = unitDirSprite(c.type, 'humanos', c.dir, 'carcaca', 0);
+    let art, frame, alpha = 1;
+    if (!dying && cut) {                                   // carne acabou: a ossada some aos poucos
+      art = cut; frame = Math.floor(cut.img.width / cut.fw) - 1; alpha = 1 - (now - fadeFrom) / 0.6;
+    } else if (!dying && (art = unitDirSprite(c.type, 'humanos', c.dir, 'sumir', 0))) {
+      frame = Math.floor((now - fadeFrom) / 0.15);
+    } else {
+      art = die;
       if (!art) return;
       const n = Math.floor(art.img.width / art.fw);
       frame = dying ? Math.floor((now - c.t) * 12) : n - 1;
       if (!dying) alpha = 1 - (now - fadeFrom) / 0.6;
+      // morte já tocada e alguém tirou carne: etapa do abate (0 = inteiro ... última = ossada)
+      if (cut && dying && frame >= n - 1 && frac < 0.999) {
+        const m = Math.floor(cut.img.width / cut.fw);
+        art = cut; frame = Math.min(m - 1, 1 + Math.floor((1 - Math.max(0, frac)) * (m - 1)));
+      }
     }
     const n = Math.floor(art.img.width / art.fw);
+    const foot = art === cut && die ? die.foot : art.foot;   // a poça de sangue não mexe no ponto do pé
     const [x, y] = this.toScreen(c.x, c.y);
     g.save(); g.translate(x, y); if (art.flip) g.scale(-1, 1);
     g.globalAlpha = Math.max(0, alpha);
-    g.drawImage(art.img, Math.min(frame, n - 1) * art.fw, 0, art.fw, art.fw, -art.fw / 2 * z, -art.foot * z, art.fw * z, art.fw * z);
+    g.drawImage(art.img, Math.min(frame, n - 1) * art.fw, 0, art.fw, art.fw, -art.fw / 2 * z, -foot * z, art.fw * z, art.fw * z);
     g.restore(); g.globalAlpha = 1;
   }
   /** Para onde a unidade olha: para o alvo enquanto trabalha/luta, senão para onde anda. */

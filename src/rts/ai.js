@@ -132,7 +132,8 @@ function economy(s, p, vills, blds, tc) {
   const idle = vills.filter(v => !v.order);
   // proporção desejada, corrigida pelo estoque (muito de um recurso = menos gente nele)
   const sh = share(p.age);
-  for (const r in sh) sh[r] *= p.res[r] > 900 ? 0.3 : p.res[r] > 500 ? 0.6 : p.res[r] < 100 ? 1.4 : 1;
+  // estoque alto = quase ninguém nesse recurso (sem acumular à toa: madeira parada é floresta a menos)
+  for (const r in sh) sh[r] *= p.res[r] > 2500 ? 0.02 : p.res[r] > 1200 ? 0.12 : p.res[r] > 900 ? 0.3 : p.res[r] > 500 ? 0.6 : p.res[r] < 100 ? 1.4 : 1;
   const tot = Object.values(sh).reduce((a, b) => a + b, 0);
   for (const r in sh) sh[r] /= tot;
   const cnt = { comida: food, madeira: 0, ouro: 0, pedra: 0, ferro: 0 };
@@ -141,8 +142,9 @@ function economy(s, p, vills, blds, tc) {
   if (s.tickN % 160 < 20) {
     let over = null, od = 1;
     for (const [r, f] of Object.entries(sh)) { const d = cnt[r] - f * vills.length; if (r !== 'comida' && d > od) { od = d; over = r; } }
-    const mover = over && vills.find(v => v.order?.t === 'gather' && v.order.res === over && !v.carry && !v.order.clear);
-    if (mover) { mover.order = null; cnt[over]--; idle.push(mover); }
+    // com muito estoque sobrando, tira vários de uma vez (sem carga, para não perder o que levam)
+    const nMove = over && p.res[over] > 1200 ? 3 : 1;
+    for (const mover of over ? vills.filter(v => v.order?.t === 'gather' && v.order.res === over && !v.carry && !v.order.clear).slice(0, nMove) : []) { mover.order = null; cnt[over]--; idle.push(mover); }
   }
   if (!idle.length) return;
   for (const v of idle) {

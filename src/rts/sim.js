@@ -101,6 +101,7 @@ function carveTrails(s) {
     for (let i = end; i !== -1; i = prev[i]) {
       const t = s.tiles[i];
       if (t.t === 'floresta') { t.t = 'planicie'; t.res = null; t.amt = 0; updatePass(s, i); }
+      t.trail = true; // trilha: a mata não volta a crescer aqui
     }
   }
 }
@@ -269,6 +270,8 @@ export function unitCost(p, type) {
 }
 // coleta 1,5x mais rápida (a progressão é que é lenta: idades caras e demoradas)
 const GATHER_SPEED = 1.5;
+// desgaste dos recursos do mapa: cada unidade coletada tira 5 do tile (árvore, minério, frutas...)
+const NODE_WEAR = 5;
 function gatherMult(p, res) {
   const R = RACES[p.race], F = factionOf(p);
   let m = GATHER_SPEED + modSum(p, 'gather') + (F?.bonus.happy || 0) / 200;
@@ -302,7 +305,7 @@ export function placeBuilding(s, owner, type, x, y, free = false) {
   b.hp = Math.max(1, b.maxhp * 0.1);
   if (B.farm) b.farmAmt = NODES.fazenda.amt;
   s.ents.set(b.id, b); s.buildings.push(b);
-  for (let dy = 0; dy < B.size; dy++) for (let dx = 0; dx < B.size; dx++) { const t = tileAt(s, x + dx, y + dy); t.bld = b.id; updatePass(s, t.y * s.w + t.x); }
+  for (let dy = 0; dy < B.size; dy++) for (let dx = 0; dx < B.size; dx++) { const t = tileAt(s, x + dx, y + dy); t.bld = b.id; t.muda = null; updatePass(s, t.y * s.w + t.x); }
   // empurra unidades que estiverem em cima
   if (!B.farm) for (const u of s.units) if (u.x >= x && u.x < x + B.size && u.y >= y && u.y < y + B.size) nudgeOut(s, u, b);
   return b;
@@ -572,14 +575,61 @@ function deplete(s, t) {
   }
   if (t.t === 'floresta') {
     // tronco retirado: o chão fica limpo e plano (dá para construir)
-    t.t = 'planicie'; t.res = null; t.felled = false;
+    const oak = t.res === 'madeira';
+    t.t = 'planicie'; t.res = null; t.felled = false; t.exForest = true; // a mata tenta voltar aqui
+    (s.exForest ??= []).push(t.y * s.w + t.x);
     updatePass(s, t.y * s.w + t.x);
-    s.fx.push({ kind: 'toco', x: t.x, y: t.y, t: s.time });
+    s.fx.push({ kind: 'toco', x: t.x, y: t.y, t: s.time, oak });
   } else {
     if (t.carc) s.fx.push({ kind: 'sumir', x: t.carc.x, y: t.carc.y, type: t.carc.type, dir: t.carc.dir, id: t.carc.id, t: s.time });
     t.res = null; t.carc = null;
   }
   t.amt = 0;
+}
+
+// ---- a mata se renova: na beira das florestas nascem mudas que viram árvores com o tempo
+// (carvalho = madeira nobre, mais comum perto de outros carvalhos). Nunca perto de prédios,
+// nas trilhas, nem onde a árvore fecharia uma passagem.
+export const MUDA_TEMPO = 240;           // segundos de muda até árvore adulta
+const RING8 = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+function mudaSpot(s, t) {
+  if (t.t !== 'planicie' || t.res || t.veg || t.muda || t.trail || t.quarry || t.bld !== -1) return false;
+  let trees = 0, arcs = 0;
+  const open = RING8.map(([dx, dy]) => { const n = tileAt(s, t.x + dx, t.y + dy); return !!n && s.pass[n.y * s.w + n.x] === 1; });
+  for (let k = 0; k < 8; k++) {
+    const n = tileAt(s, t.x + RING8[k][0], t.y + RING8[k][1]);
+    if (n?.t === 'floresta' && !n.felled) trees++;
+    if (open[k] && !open[(k + 7) % 8]) arcs++;
+  }
+  if ((trees < 1 && !t.exForest) || arcs > 1) return false;   // perto da mata (ou onde ela estava); mais de um trecho livre em volta = é passagem
+  for (const b of s.buildings) if (t.x >= b.x - 3 && t.x < b.x + b.size + 3 && t.y >= b.y - 3 && t.y < b.y + b.size + 3) return false;
+  return true;
+}
+function forestTick(s) {
+  s.mudas ??= [];
+  // crescem
+  for (let k = s.mudas.length - 1; k >= 0; k--) {
+    const t = s.tiles[s.mudas[k]];
+    if (!t.muda) { s.mudas.splice(k, 1); continue; }
+    if (s.time - t.muda.t0 < MUDA_TEMPO) continue;
+    if (t.bld !== -1 || t.res || s.units.some(u => Math.floor(u.x) === t.x && Math.floor(u.y) === t.y)) continue; // espera o chão ficar livre
+    t.t = 'floresta'; t.res = t.muda.oak ? 'madeira' : null; t.felled = false; t.muda = null; t.trail = false;
+    nodeInit(t); updatePass(s, s.mudas[k]); s.mudas.splice(k, 1);
+  }
+  // nascem
+  // até ~1 muda para cada 120 tiles do mapa; tenta bastante lugar por vez (as mudas são a única
+  // forma de a madeira voltar, e cada árvore rende pouco com o desgaste dos recursos)
+  if (s.mudas.length >= Math.max(10, (s.w * s.h) / 80)) return;
+  s.exForest ??= [];
+  for (let n = 0; n < 60; n++) {
+    // metade das tentativas é onde já houve floresta derrubada
+    const i = n % 2 && s.exForest.length ? s.exForest[s.rng.int(0, s.exForest.length - 1)] : s.rng.int(0, s.w * s.h - 1), t = s.tiles[i];
+    if (!mudaSpot(s, t)) continue;
+    let oaks = 0;
+    for (const [dx, dy] of RING8) { const o = tileAt(s, t.x + dx, t.y + dy); if (o?.t === 'floresta' && o.res === 'madeira') oaks++; }
+    t.muda = { t0: s.time, oak: s.rng.chance(oaks ? 0.4 : 0.05) };
+    s.mudas.push(i);
+  }
 }
 
 function unitUpdate(s, u, dt) {
@@ -650,8 +700,11 @@ function unitUpdate(s, u, dt) {
       if (dist <= 1.5) {
         u.path = null;
         u.face = t.x + 0.5 > u.x ? 1 : -1;
-        const amt = Math.min(N.rate * gatherMult(p, N.res) * dt, t.amt);
-        t.amt -= amt;
+        // cada golpe tira NODE_WEAR vezes mais do recurso no mapa do que o aldeão leva
+        // (o ganho por golpe não muda; os recursos do mapa é que acabam mais rápido)
+        const wear = Math.min(N.rate * gatherMult(p, N.res) * dt * NODE_WEAR, t.amt);
+        const amt = wear / NODE_WEAR;
+        t.amt -= wear;
         if (!u.carry) u.carry = { r: N.res, a: 0 };
         u.carry.a += amt;
         u.working = N.res;
@@ -1193,7 +1246,7 @@ export function step(s, aiFn) {
       if (p.ups.has('medicina')) for (const u of s.units) if (u.owner === p.id && u.hp < u.maxhp) u.hp = Math.min(u.maxhp, u.hp + 0.5);
       recalcPop(s, p);
     }
-    if (s.tickN % 100 === 0) { diplomacyTick(s); contactTick(s); }
+    if (s.tickN % 100 === 0) { diplomacyTick(s); contactTick(s); forestTick(s); }
     eliminationTick(s);
   }
   if (aiFn) for (const p of s.players) if (p.alive && !p.isPlayer) aiFn(s, p);
