@@ -37,6 +37,7 @@ function Setup({ onStart }: { onStart: (o: StartOpts) => void }) {
   const [opp, setOpp] = useState(RTS_MAPS.medio.civs);
   const [nome, setNome] = useState('');
   const [seed, setSeed] = useState('');
+  const [todas, setTodas] = useState(false);
   return (
     <div id="setup">
       <div className="setup-box">
@@ -55,12 +56,13 @@ function Setup({ onStart }: { onStart: (o: StartOpts) => void }) {
           <label>Mapa <select value={size} onChange={e => { setSize(e.target.value); setOpp((RTS_MAPS as any)[e.target.value].civs); }}>
             {Object.entries<any>(RTS_MAPS).map(([k, v]) => <option key={k} value={k}>{v.nome} ({v.w}x{v.h})</option>)}
           </select></label>
-          <label>Inimigos <select value={opp} onChange={e => setOpp(Number(e.target.value))}>
+          <label className="chk"><input type="checkbox" checked={todas} onChange={e => { setTodas(e.target.checked); if (e.target.checked) setSize('continente'); }} /> Mundo vivo: uma vila para cada sociedade (15 povos, mapa Continente)</label>
+          <label>Inimigos <select value={opp} disabled={todas} onChange={e => setOpp(Number(e.target.value))}>
             {Array.from({ length: MAX_AI }, (_, i) => i + 1).map(n => <option key={n} value={n}>{n}</option>)}
           </select></label>
           <label>Semente <input value={seed} placeholder="aleatória" onChange={e => setSeed(e.target.value)} /></label>
         </div>
-        <button className="start" onClick={() => onStart({ race, nome, size, opponents: opp, seed })}>Começar</button>
+        <button className="start" onClick={() => onStart({ race, nome, size: todas ? 'continente' : size, opponents: opp, seed, todas })}>Começar</button>
         <p className="muted small">Arte provisória gerada por código (substituível pela sua pixel art em /public/assets)</p>
       </div>
     </div>

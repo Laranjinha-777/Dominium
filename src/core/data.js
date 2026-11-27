@@ -7,7 +7,7 @@
 export const TILE = 16; // tamanho do tile em pixels da arte (16x16)
 
 export const CIV_COLORS = ['#e0b040', '#c8382c', '#8e44ad', '#2e86c1', '#27ae60', '#e67e22', '#d0d6dc', '#16a085',
-  '#e84393', '#6c5ce7', '#00b8d4', '#a0522d'];
+  '#e84393', '#6c5ce7', '#00b8d4', '#a0522d', '#f5f0a0', '#5a6b3a', '#ff7f9f', '#3a3a8a'];
 
 // ----------------------------------------------------------- TERRENOS
 export const TERRAINS = {

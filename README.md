@@ -49,6 +49,10 @@ node tools/rts-sim.mjs 30 minha-semente 3 medio
 - **Pesquisas** nos prédios: machados, picaretas, arado, forja, armaduras, flechas, veteranos...
 - **Mercado**: compra e venda de recursos por ouro (o preço muda conforme você negocia).
 
+**Ritmo:** coletar é rápido, mas avançar de idade é caro e demorado; até uns 15 minutos as guerras são
+de pequenos bandos. **Mundo vivo** (opção na tela inicial): mapa Continente com uma vila para cada
+sociedade de cada raça (4 humanas, 2 vampiras, 2 bestiais, 2 goblins, 5 demoníacas do Caos).
+
 **Guerra**
 - Contra-ataques: **lanceiros** vencem cavalaria, **cavalaria** vence arqueiros, **arqueiros** vencem
   infantaria, **aríetes** derrubam prédios. Centros da Vila, torres e fortalezas atiram flechas.

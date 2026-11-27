@@ -40,7 +40,7 @@ const groups: Record<string, number[]> = {};
 const mouse = { x: 0, y: 0, wx: 0, wy: 0, inMap: false };
 const keys = new Set<string>();
 
-export interface StartOpts { race: string; nome: string; size: string; opponents: number; seed: string }
+export interface StartOpts { race: string; nome: string; size: string; opponents: number; seed: string; todas?: boolean }
 
 // ------------------------------------------------------------ início
 export function startGame(opts: StartOpts, canvas: HTMLCanvasElement, minimap: HTMLCanvasElement) {

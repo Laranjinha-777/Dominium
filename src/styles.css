@@ -245,3 +245,7 @@ table.res .bar { width: 80px; }
   .t-civ { display: none; }
   #topbar .t-right button { padding: 3px 6px; font-size: 15px; }
 }
+
+/* tela inicial: opção marcada (Mundo vivo) */
+.form label.chk { display: flex; align-items: center; gap: 8px; grid-column: 1 / -1; cursor: pointer; }
+.form label.chk input { width: 18px; height: 18px; }

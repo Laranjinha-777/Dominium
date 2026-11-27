@@ -22,8 +22,11 @@ export function createRTS(opts) {
   const seed = /^\d+$/.test(seedStr) ? Number(seedStr) >>> 0 : hashString(seedStr);
   const rng = new RNG(seed);
   const size = RTS_MAPS[opts.size] || RTS_MAPS.medio;
-  const nPlayers = 1 + clamp(opts.opponents ?? size.civs, 1, MAX_AI);
-  const world = generateWorld(rng, size.w, size.h, nPlayers, Math.round(size.w * 0.32));
+  // "Mundo vivo": uma vila de IA para cada sociedade possível (raça + facção a que ela tende)
+  const destinies = opts.todas ? societySlots() : null;
+  const nPlayers = 1 + (destinies ? destinies.length : clamp(opts.opponents ?? size.civs, 1, MAX_AI));
+  const minDist = Math.round(Math.min(size.w * 0.32, Math.sqrt((size.w * size.h) / nPlayers) * 0.7));
+  const world = generateWorld(rng, size.w, size.h, nPlayers, minDist);
   const s = {
     seed, seedStr, rng, w: size.w, h: size.h, tiles: world.tiles, time: 0, tickN: 0, nextId: 1,
     ents: new Map(), units: [], buildings: [], proj: [], fx: [], feed: [], queue: [], players: [],
@@ -32,8 +35,11 @@ export function createRTS(opts) {
   for (const t of s.tiles) { t.bld = -1; t.amt = 0; nodeInit(t); }
   const others = rng.shuffle(Object.keys(RACES).filter(r => r !== opts.race));
   for (let i = 0; i < nPlayers; i++) {
-    const race = i === 0 ? opts.race : others[(i - 1) % others.length];
-    s.players.push(makePlayer(s, i, race, i === 0 ? opts.nome : null, i === 0 && !opts.allAI));
+    const d = destinies && i > 0 ? destinies[i - 1] : null;
+    const race = i === 0 ? opts.race : d ? d.race : others[(i - 1) % others.length];
+    const p = makePlayer(s, i, race, i === 0 ? opts.nome : null, i === 0 && !opts.allAI);
+    if (d) seedDestiny(p, d.faction);
+    s.players.push(p);
   }
   for (const a of s.players) for (const b of s.players) if (a !== b) { a.diplo[b.id] = 'guerra'; a.since[b.id] = 0; a.rel[b.id] = raceRelation(a.race, b.race) - 10; }
   s.players[GAIA] = makeGaia(); // a Natureza: dona dos animais (não entra nos laços de jogadores)
@@ -113,6 +119,21 @@ function placeVegetation(s) {
   }
 }
 
+// Todas as sociedades: as facções de cada raça; as do Caos ficam com os demônios.
+function societySlots() {
+  const out = [];
+  for (const [id, F] of Object.entries(FACTIONS)) {
+    if (F.racas === '*') out.push({ race: 'demonios', faction: id });
+    else for (const r of F.racas) out.push({ race: r, faction: id });
+  }
+  return out;
+}
+// a vila nasce já inclinada para a sua sociedade (e continua sendo puxada até chegar lá)
+function seedDestiny(p, faction) {
+  p.destino = faction;
+  for (const [k, v] of Object.entries(FACTIONS[faction].reforco || {})) if (k in p.axes) p.axes[k] += v * 25;
+}
+
 function nodeInit(t) {
   if (t.t === 'floresta') { t.amt = NODES.floresta.amt; if (t.res === 'madeira') t.amt = NODES.madeira.amt; return; }
   if (t.res && NODES[t.res] && TERRAINS[t.t].passavel) t.amt = NODES[t.res].amt;
@@ -140,7 +161,7 @@ function makePlayer(s, id, race, nome, isPlayer) {
     rel: {}, diplo: {}, since: {}, met: new Set(), chronicle: [], recentEvents: [], mods: [],
     nextEvent: 150 + s.rng.range(0, 60), lastAlert: -99,
     stats: { mortos: 0, perdidos: 0, coletado: 0, construidos: 0, destruidos: 0 },
-    ai: isPlayer ? null : { nextWave: 420 + s.rng.range(0, 120), waveSize: 6, think: s.rng.range(0, 1) },
+    ai: isPlayer ? null : { nextWave: 360 + s.rng.range(0, 180), waveSize: 3, think: s.rng.range(0, 1) },
   };
 }
 
@@ -246,9 +267,11 @@ export function unitCost(p, type) {
   if (UNITS[type].classe !== 'civil') for (const k in c) c[k] = Math.round(c[k] * RACES[p.race].custoMilitar);
   return c;
 }
+// coleta 1,5x mais rápida (a progressão é que é lenta: idades caras e demoradas)
+const GATHER_SPEED = 1.5;
 function gatherMult(p, res) {
   const R = RACES[p.race], F = factionOf(p);
-  let m = 1 + modSum(p, 'gather') + (F?.bonus.happy || 0) / 200;
+  let m = GATHER_SPEED + modSum(p, 'gather') + (F?.bonus.happy || 0) / 200;
   if (res === 'madeira') { if (p.ups.has('machado')) m += 0.2; if (p.ups.has('serra')) m += 0.2; }
   if (res === 'pedra' || res === 'ouro' || res === 'ferro') { if (p.ups.has('picareta')) m += 0.2; }
   if (res === 'comida') { if (p.ups.has('arado')) m += 0.2; m *= R.crescimento ** 0.3 * (F?.bonus.growth || 1); }
@@ -913,9 +936,14 @@ export function factionScores(p) {
 function evaluateFaction(s, p) {
   if (p.age < 1) return;
   const all = factionScores(p);
+  // vila com destino (Mundo vivo): a sociedade para a qual ela tende ganha preferência assim que
+  // a idade permitir; quem já chegou lá não muda à toa
+  const d = p.destino && all.find(f => f.id === p.destino);
+  if (d && p.faction === p.destino) return;
   const ok = all.filter(f => f.eraOk && f.score >= f.limiar);
+  if (d && d.eraOk && d.score >= d.limiar * 0.7 && !ok.includes(d)) ok.unshift(d);
   if (!ok.length) return;
-  const best = ok[0];
+  const best = d && ok.includes(d) ? d : ok[0];
   if (best.id === p.faction) return;
   const cur = all.find(f => f.id === p.faction)?.score ?? 0;
   if (p.faction && best.score <= cur * 1.15 + 4) return;
@@ -1011,6 +1039,7 @@ function ideologyTick(s, p) {
   }
   const F = factionOf(p);
   if (F?.reforco) for (const [k, v] of Object.entries(F.reforco)) gainAxes(p, k, v / 20);
+  if (p.destino && p.faction !== p.destino) for (const [k, v] of Object.entries(FACTIONS[p.destino].reforco || {})) gainAxes(p, k, v / 12);
   for (const k in p.axes) p.axes[k] *= 0.9995;
   p.chaos = chaosTotal(p.axes);
   p.mods = p.mods.filter(m => !m.until || m.until > s.time);

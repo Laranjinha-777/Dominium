@@ -39,10 +39,10 @@ export const NODES = {
 
 export const AGES = [
   { nome: 'Tribal', desc: 'Bandos e tendas. Sobreviver é tudo.' },
-  { nome: 'Chefatura', custo: { comida: 400 }, tempo: 90, desc: 'Aldeias se unem sob chefes: arqueiros, cavalaria leve, torres e templos.' },
-  { nome: 'Reino', custo: { comida: 700, ouro: 200 }, tempo: 120, desc: 'Ferro, cavaleiros, máquinas de cerco, fortalezas e a elite da sua facção.' },
-  { nome: 'Império', custo: { comida: 1000, ouro: 700 }, tempo: 150, desc: 'Campeões, universidades e grandes exércitos.' },
-  { nome: 'Metrópole', custo: { comida: 1400, ouro: 1000, ferro: 250 }, tempo: 180, desc: 'Legiões e as tecnologias finais.' },
+  { nome: 'Chefatura', custo: { comida: 800 }, tempo: 150, desc: 'Aldeias se unem sob chefes: arqueiros, cavalaria leve, torres e templos.' },
+  { nome: 'Reino', custo: { comida: 1500, ouro: 450 }, tempo: 200, desc: 'Ferro, cavaleiros, máquinas de cerco, fortalezas e a elite da sua facção.' },
+  { nome: 'Império', custo: { comida: 2200, ouro: 1400 }, tempo: 240, desc: 'Campeões, universidades e grandes exércitos.' },
+  { nome: 'Metrópole', custo: { comida: 3000, ouro: 2000, ferro: 500 }, tempo: 300, desc: 'Legiões e as tecnologias finais.' },
 ];
 
 // tipos de unidade: inf (infantaria), cav (cavalaria), arq (arqueiros), cerco, civil
@@ -123,6 +123,7 @@ export const RTS_MAPS = {
   medio: { w: 88, h: 88, nome: 'Médio', civs: 3 },
   grande: { w: 112, h: 112, nome: 'Grande', civs: 5 },
   enorme: { w: 136, h: 136, nome: 'Enorme', civs: 7 },
+  continente: { w: 200, h: 200, nome: 'Continente', civs: 15 },
 };
-export const MAX_AI = 7;
+export const MAX_AI = 15;
 export const POP_MAX = 200;

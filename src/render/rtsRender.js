@@ -601,7 +601,8 @@ export class RTSRenderer {
   }
   /** Opacidade de um prédio/árvore: desce suave até 40% quando alguém está atrás, volta a 100% depois. */
   fadeAlpha(key, faded) {
-    const cur = this.fadeA.get(key) ?? 1, want = faded ? 0.4 : 1;
+    // prédios ficam com 60% de opacidade, árvores com 40% (copas grandes escondem mais)
+    const cur = this.fadeA.get(key) ?? 1, want = faded ? (key[0] === 'b' ? 0.6 : 0.4) : 1;
     const a = Math.abs(want - cur) < 0.02 ? want : cur + (want - cur) * 0.25;
     if (a === 1) this.fadeA.delete(key); else this.fadeA.set(key, a);
     return a;

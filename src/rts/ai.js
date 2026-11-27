@@ -238,12 +238,15 @@ function ringFree(s, x, y, size) {
 
 // ---------------------------------------------------------- exército
 const PREF = { quartel: ['legiao', 'campeao', 'soldado', 'lanceiro', 'guerreiro'], arquearia: ['besteiro', 'arqueiro'], estabulo: ['cavaleiro', 'batedor'], oficina: ['ariete'], fortaleza: ['elite'] };
+// começo de jogo: guerras de pequenos bandos (exército limitado até ~15 min, depois cresce)
+const EARLY = 900;
 function military(s, p, army, blds, tc) {
   const reserve = AGES[p.age + 1] ? AGES[p.age + 1].custo : {};
+  const cap = s.time < EARLY ? 5 + Math.floor(s.time / 180) : Infinity;
   const rich = k => p.res[k] - (reserve[k] || 0) * 0.6;
   for (const b of blds) {
     const list = PREF[b.type];
-    if (!list || b.built < 1 || b.queue.length >= 2) continue;
+    if (!list || b.built < 1 || b.queue.length >= 2 || army.length >= cap) continue;
     if (b.type === 'oficina' && army.filter(u => u.type === 'ariete').length >= 3) continue;
     for (const id of list) {
       if (UNITS[id].age > p.age || (id === 'elite' && !p.faction)) continue;
@@ -261,7 +264,7 @@ function military(s, p, army, blds, tc) {
       cmdMove(s, army, ...center(target), true);
       ai.waveTarget = target.id;
       ai.nextWave = s.time + 200 + s.rng.range(0, 80);
-      ai.waveSize = Math.min(35, ai.waveSize + 3);
+      ai.waveSize = s.time < EARLY ? Math.min(6, ai.waveSize + 1) : Math.min(35, ai.waveSize + 3);
     }
   }
   // tropas que chegaram e não acharam nada: atacam o prédio inimigo mais próximo
