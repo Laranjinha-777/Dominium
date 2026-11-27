@@ -247,7 +247,7 @@ export function materialSprite(id) {
 const matUrls = new Map();
 export function materialIconURL(id) {
   // sua arte (imagem) usa o próprio arquivo; a provisória (canvas) vira data URL
-  if (!matUrls.has(id)) { const im = materialSprite(id); matUrls.set(id, im.toDataURL ? im.toDataURL() : im.src); }
+  if (!matUrls.has(id)) matUrls.set(id, imageURL(materialSprite(id)));
   return matUrls.get(id);
 }
 
@@ -460,8 +460,19 @@ function drawBuilding(px, type, color, age, W) {
 const rtsIconUrls = new Map();
 export function rtsBuildingIconURL(type, color, age, race) {
   const k = type + color + age + race;
-  if (!rtsIconUrls.has(k)) rtsIconUrls.set(k, rtsBuildingSprite(type, color, age, race).toDataURL());
+  if (!rtsIconUrls.has(k)) {
+    // prédio animado: a foto é só o primeiro quadro da tira (não a tira inteira espremida)
+    const img = bldFrame(rtsBuildingSprite(type, color, age, race), BLD_SIZE[type] || 2, 0);
+    rtsIconUrls.set(k, imageURL(img));
+  }
   return rtsIconUrls.get(k);
+}
+// endereço de qualquer imagem: canvas vira data URL; imagem carregada (sua arte) passa por um canvas
+function imageURL(img) {
+  if (img.toDataURL) return img.toDataURL();
+  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+  c.getContext('2d').drawImage(img, 0, 0);
+  return c.toDataURL();
 }
 
 // a arte externa de unidade não é recolorida: o círculo/bandeira da civ indica o dono
