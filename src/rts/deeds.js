@@ -27,7 +27,6 @@ export const DEEDS = {
   cacar_cervo: { nome: 'Caçar cervos', axes: { feral: 0.12 }, marcos: [3, 10, 30] },
   cultivar: { nome: 'Cultivar a terra', axes: { ordem: 0.0006, liberdade: 0.0002 }, marcos: [500, 3000, 10000], unid: 'comida' },
   minerar_ouro: { nome: 'Minerar ouro', axes: { comercio: 0.0008, desejo: 0.0002 }, marcos: [300, 1500, 5000], unid: 'ouro' },
-  colher_veu: { nome: 'Colher o Véu', axes: { decadencia: 0.004, carnificina: 0.004, sussurros: 0.004, desejo: 0.004 }, marcos: [100, 500, 1500], unid: 'ouro do Véu' },
   derrubar_mata: { nome: 'Derrubar florestas', axes: { liberdade: 0.0004, feral: -0.0003 }, marcos: [500, 3000, 10000], unid: 'madeira' },
   pesquisar: { nome: 'Pesquisar', axes: { razao: 0.6 }, marcos: [3, 8, 14], cron: 'Já dominamos {n} conhecimentos novos.' },
   // hábitos medidos a cada segundo

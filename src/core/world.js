@@ -37,7 +37,6 @@ function tryGenerate(rng, w, h, nCivs, minDist) {
     if (e < waterT) t = 'agua';
     else if (e >= hillT) t = 'colina';
     else if (m < 0.36) t = 'deserto';
-    else if (m > 0.62 && e < waterT + 0.05) t = 'pantano';
     // florestas menores e mais abertas: na borda as árvores ficam espaçadas, no miolo mais juntas (com clareiras)
     else if (m > 0.585) t = rng.next() < Math.min(0.85, 0.5 + (m - 0.585) * 4) ? 'floresta' : 'planicie';
     else t = 'planicie';
@@ -182,7 +181,7 @@ function placeQuarries(rng, tiles, w, h, starts, comp, best, elev, highT) {
       if (x < 0 || y < 0 || x >= w || y >= h) continue;
       const t = tiles[y * w + x], d = Math.hypot(dx, dy);
       if (d > r || !TERRAINS[t.t].passavel) continue;
-      if (t.t === 'floresta' || t.t === 'pantano') t.t = 'colina';
+      if (t.t === 'floresta') t.t = 'colina';
       t.quarry = true;
       // mais pedras no meio, mais espaçadas na beira (sobra caminho entre elas)
       if (!t.res && rng.next() < 0.75 - (d / r) * 0.45) t.res = 'pedra';

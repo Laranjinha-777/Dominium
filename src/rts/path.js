@@ -26,7 +26,7 @@ export function clearLine(s, x0, y0, x1, y1) {
   }
   return true;
 }
-const stepCost = t => (t.t === 'floresta' || t.t === 'pantano' || t.t === 'colina' ? 1.6 : t.veg ? 1.3 : 1);
+const stepCost = t => (t.t === 'floresta' || t.t === 'colina' ? 1.6 : t.veg ? 1.3 : 1);
 
 class Heap {
   constructor() { this.a = []; }

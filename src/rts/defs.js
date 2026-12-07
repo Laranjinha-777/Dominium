@@ -24,10 +24,7 @@ export const NODES = {
   pedra: { res: 'pedra', amt: 350, rate: 0.45, nome: 'Jazida de pedra' },
   ouro: { res: 'ouro', amt: 450, rate: 0.45, nome: 'Mina de ouro' },
   ferro: { res: 'ferro', amt: 400, rate: 0.4, nome: 'Veio de ferro' },
-  cavalos: { res: 'comida', amt: 200, rate: 0.6, nome: 'Manada' },
   cristal: { res: 'ouro', amt: 900, rate: 0.5, nome: 'Cristal Arcano', raro: true },
-  obsidiana: { res: 'ferro', amt: 700, rate: 0.45, nome: 'Obsidiana Sombria', raro: true },
-  veu: { res: 'ouro', amt: 600, rate: 0.5, nome: 'Fragmento do Véu', raro: true, caos: true },
   fazenda: { res: 'comida', amt: 300, rate: 0.45, nome: 'Fazenda' },
   // árvore derrubada: o tronco fica no chão até alguém tirar (aí o tile vira planície e dá para construir)
   tronco: { res: 'madeira', amt: 40, rate: 0.5, nome: 'Tronco caído' },

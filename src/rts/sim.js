@@ -171,7 +171,7 @@ function setupStart(s, p, [sx, sy]) {
   // limpa a área do centro e garante recursos por perto (como num mapa de AoE)
   for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
     const t = tileAt(s, sx + dx, sy + dy);
-    if (t && (t.t === 'agua' || t.t === 'montanha' || t.t === 'floresta' || t.t === 'pantano')) { t.t = 'planicie'; }
+    if (t && (t.t === 'agua' || t.t === 'montanha' || t.t === 'floresta')) { t.t = 'planicie'; }
     if (t) { t.res = null; t.amt = 0; }
   }
   const ring = (r0, r1) => {
@@ -709,7 +709,6 @@ function unitUpdate(s, u, dt) {
         u.carry.a += amt;
         u.working = N.res;
         if (t.t === 'floresta') t.chopT = s.time;
-        if (N.caos) deed(s, p, 'colher_veu', amt);
         else if (N.res === 'ouro') deed(s, p, 'minerar_ouro', amt);
         else if (N.res === 'madeira') deed(s, p, 'derrubar_mata', amt);
         if (t.amt <= 0) deplete(s, t);

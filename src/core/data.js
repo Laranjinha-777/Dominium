@@ -17,7 +17,6 @@ export const TERRAINS = {
   colina: { nome: 'Colina', cor: '#8a7a4a', food: 1, prod: 2, gold: 1, custo: 2, defesa: 0.3, passavel: true },
   montanha: { nome: 'Montanha', cor: '#6e6a66', food: 0, prod: 0, gold: 0, custo: Infinity, defesa: 0, passavel: false },
   deserto: { nome: 'Deserto', cor: '#d2b56e', food: 0, prod: 1, gold: 1, custo: 1, defesa: 0, passavel: true },
-  pantano: { nome: 'Pântano', cor: '#4c5b3a', food: 1, prod: 0, gold: 0, custo: 2, defesa: -0.1, passavel: true },
 };
 
 // ----------------------------------------------------------- RECURSOS
@@ -29,11 +28,8 @@ export const RESOURCES = {
   pedra: { nome: 'Pedra', tier: 'base', prod: 2, terrenos: ['colina', 'planicie', 'deserto'], cor: '#bdbdbd' },
   peixe: { nome: 'Peixe', tier: 'base', food: 2, terrenos: ['agua'], cor: '#9fd3ff' },
   ferro: { nome: 'Ferro', tier: 'avancado', prod: 2, terrenos: ['colina', 'deserto', 'planicie'], cor: '#7d8ea8', efeito: '+15% força militar · precisa de Mina' },
-  cavalos: { nome: 'Cavalos', tier: 'avancado', food: 1, prod: 1, terrenos: ['planicie'], cor: '#c08850', efeito: 'Libera cavalaria · precisa de Pasto' },
   ouro: { nome: 'Ouro', tier: 'avancado', gold: 3, terrenos: ['colina', 'deserto'], cor: '#ffd700' },
-  cristal: { nome: 'Cristal Arcano', tier: 'endgame', gold: 1, terrenos: ['colina', 'pantano', 'deserto'], cor: '#7fe0ff', efeito: '+12 educação, +20% progresso · precisa de Mina' },
-  obsidiana: { nome: 'Obsidiana Sombria', tier: 'endgame', prod: 3, terrenos: ['colina', 'deserto', 'planicie'], cor: '#3b2a4a', efeito: '+20% força das unidades de elite · precisa de Mina' },
-  veu: { nome: 'Fragmento do Véu', tier: 'endgame', gold: 1, terrenos: ['pantano', 'deserto', 'planicie', 'floresta'], cor: '#d03cff', efeito: 'O Caos sussurra: puxa a sociedade para os Quatro Maiores' },
+  cristal: { nome: 'Cristal Arcano', tier: 'endgame', gold: 1, terrenos: ['colina', 'deserto'], cor: '#7fe0ff', efeito: '+12 educação, +20% progresso · precisa de Mina' },
 };
 
 // ----------------------------------------------------------- EIXOS IDEOLÓGICOS
@@ -444,7 +440,7 @@ export const EVENTS = [
     ],
   },
   {
-    id: 'veu', titulo: 'Fenda no Véu', peso: 3, cond: (c, ctx) => ctx.res.has('veu') || c.race === 'demonios' || chaosTotal(c.axes) >= 15,
+    id: 'veu', titulo: 'Fenda no Véu', peso: 3, cond: (c, ctx) => c.race === 'demonios' || chaosTotal(c.axes) >= 15,
     texto: 'A realidade se rasga perto de suas terras. Algo do outro lado observa... e oferece.',
     opcoes: [
       { texto: 'Abraçar o Caos Indivisível', ef: { axes: { decadencia: 4, carnificina: 4, sussurros: 4, desejo: 4 } } },

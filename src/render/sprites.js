@@ -213,11 +213,8 @@ const RES_DRAW = {
   pedra: px => { px(1, 2, '#bdbdbd', 4, 3); px(2, 1, '#d5d5d5', 2, 1); px(4, 3, '#8a8a8a', 1, 2); },
   peixe: px => { px(1, 2, '#9fd3ff', 4, 2); px(5, 1, '#9fd3ff', 1, 1); px(5, 4, '#9fd3ff', 1, 1); px(1, 2, '#1a1a1a', 1, 1); },
   ferro: px => { px(1, 1, '#7d8ea8', 4, 4); px(1, 1, '#b0c0d8', 2, 1); px(4, 3, '#4a5a70', 1, 2); },
-  cavalos: px => { px(1, 2, '#c08850', 4, 2); px(4, 0, '#c08850', 2, 3); px(1, 4, '#5a3a1a', 1, 2); px(4, 4, '#5a3a1a', 1, 2); },
   ouro: px => { px(1, 2, '#ffd700', 4, 3); px(2, 1, '#fff07a', 2, 1); px(4, 3, '#b8960a', 1, 2); },
   cristal: px => { px(2, 0, '#7fe0ff', 2, 6); px(1, 2, '#7fe0ff', 4, 2); px(2, 1, '#e0faff', 1, 2); },
-  obsidiana: px => { px(1, 1, '#3b2a4a', 4, 5); px(2, 0, '#5a4070', 2, 1); px(2, 2, '#8a60b0', 1, 2); },
-  veu: px => { px(2, 0, '#d03cff', 2, 6); px(1, 2, '#ff7aff', 1, 2); px(4, 2, '#7a00b0', 1, 2); px(2, 3, '#ffffff', 1, 1); },
 };
 export function resourceSprite(id) {
   return getAny([`res_${id}`, `p_res_${id}`], () => {
@@ -234,7 +231,6 @@ const MAT_DRAW = {
   pedra: px => { px(1, 2, '#9a9a9a', 5, 4); px(2, 1, '#c8c8c8', 3, 1); px(1, 2, '#d8d8d8', 2, 1); px(5, 4, '#6a6a6a', 1, 2); },
   ferro: px => { px(0, 3, '#5a6a80', 7, 3); px(1, 2, '#8ea0c0', 5, 1); px(1, 3, '#c0d0e8', 2, 1); },
   cristal: px => { px(3, 0, '#7fe0ff', 1, 7); px(2, 1, '#7fe0ff', 3, 5); px(1, 3, '#4ab0e0', 5, 2); px(3, 1, '#e0faff', 1, 2); },
-  obsidiana: px => { px(1, 1, '#2a1a3a', 5, 5); px(2, 0, '#5a4070', 3, 1); px(2, 2, '#8a60b0', 1, 2); },
 };
 export function materialSprite(id) {
   return get(`mat_${id}`, () => {
@@ -330,22 +326,31 @@ function drawUnit(px, rawType, color, race) {
 const NEAR = { n: ['ne', 'nw'], s: ['se', 'sw'], e: ['se', 'ne'], w: ['sw', 'nw'] };
 const MIRROR = { n: 'n', s: 's', ne: 'nw', nw: 'ne', e: 'w', w: 'e', se: 'sw', sw: 'se' };
 // Linha do pé (última linha com pixel) de cada imagem, medida uma vez.
+// first = só o primeiro quadro (colunas 0..fw-1).
 const footCache = new WeakMap();
-function footRow(img, fw) {
-  let r = footCache.get(img);
-  if (r == null) {
-    r = fw - 3;
+function footRow(img, fw, first = false) {
+  let m = footCache.get(img);
+  if (!m) footCache.set(img, m = {});
+  const key = first ? 'f0' : 'all';
+  if (m[key] == null) {
+    let r = fw - 3;
     try {
       const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
       const g = c.getContext('2d'); g.drawImage(img, 0, 0);
       const d = g.getImageData(0, 0, img.width, img.height).data;
+      const w = first ? Math.min(fw, img.width) : img.width;
       for (let y = img.height - 1; y >= 0 && r === fw - 3; y--)
-        for (let x = 0; x < img.width; x++) if (d[(y * img.width + x) * 4 + 3] > 0) { r = y; break; }
+        for (let x = 0; x < w; x++) if (d[(y * img.width + x) * 4 + 3] > 0) { r = y; break; }
     } catch { /* imagem de outra origem: usa o padrão */ }
-    footCache.set(img, r);
+    m[key] = r;
   }
-  return r;
+  return m[key];
 }
+// Morte: o pé é a última linha da tira, mas nunca mais de DEATH_SHADOW abaixo do quadro 0 (a pose de
+// pé). Assim um corpo que cai para perto da câmera (o cavaleiro jogado do cavalo) não puxa a unidade
+// para cima. Para as tiras que já existiam as duas medidas dão o mesmo.
+const DEATH_SHADOW = 2;
+const deathFoot = (img, fw) => Math.min(footRow(img, fw), footRow(img, fw, true) + DEATH_SHADOW);
 /**
  * Arte da unidade para uma direção. Com anim (ex.: 'andar'), procura a tira
  * unit_<tipo>_<anim>_<dir>.png (quadros quadrados lado a lado) e escolhe o quadro
@@ -359,7 +364,14 @@ export function unitDirSprite(type, race, dir, anim = null, t = 0) {
       const img = external.get(`unit_${k}${pre}_${d}`);
       if (!img) continue;
       const fw = img.height, n = Math.max(1, Math.floor(img.width / fw));
-      return { img, sx: (Math.floor(t) % n) * fw, fw, foot: footRow(img, fw), flip };
+      let foot = anim === 'morrer' || anim === 'sumir' ? deathFoot(img, fw) : footRow(img, fw);
+      // Parado/atacar podem ter arma abaixo do pé (cabo, ponta da lança): usa o pé da
+      // tira de andar da mesma direção quando o quadro tem o mesmo tamanho.
+      if (anim === 'parado' || anim === 'atacar') {
+        const walk = external.get(`unit_${k}_andar_${d}`);
+        if (walk && walk.height === fw) foot = Math.min(foot, footRow(walk, fw));
+      }
+      return { img, sx: (Math.floor(t) % n) * fw, fw, foot, flip };
     }
   }
   return null;
