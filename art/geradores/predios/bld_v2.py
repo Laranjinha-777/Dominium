@@ -27,6 +27,9 @@ def blend(I, x, y, c, a):
         d = I.img[y, x].astype(float)
         if d[3] == 0:
             I.img[y, x] = (*c, int(a * 255))
+        elif tuple(int(v) for v in d[:3]) in TEAM:
+            # cor do time não se mistura: fora dos 4 tons exatos o jogo não a troca pela cor do jogador
+            if a >= 0.5: I.img[y, x, :3] = c
         else:
             I.img[y, x, :3] = (np.array(c) * a + d[:3] * (1 - a)).astype(np.uint8)
 

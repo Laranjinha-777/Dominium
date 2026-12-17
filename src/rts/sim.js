@@ -851,6 +851,7 @@ function strike(s, u, tg, st) {
 }
 function hit(s, tg, dmg, by, attacker = null) {
   if (!tg || tg.dead) return;
+  if (s.dev?.invencivel && tg.owner === s.playerId) return; // modo dev
   tg.hp -= dmg;
   tg.hitT = s.time;
   if (tg.owner === s.playerId && s.time - s.players[s.playerId].lastAlert > 15) {

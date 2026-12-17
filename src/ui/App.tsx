@@ -8,22 +8,23 @@ import { startGame, type StartOpts } from './controller';
 import { TopBar } from './components/TopBar';
 import { BottomPanel } from './components/BottomPanel';
 import { Notifications, IdleButton, Objectives } from './components/Overlay';
+import { DevPanel } from './components/DevPanel';
 import { ModalHost } from './components/Modals';
 
 export function App() {
   const [opts, setOpts] = useState<StartOpts | null>(null);
   const started = useUI(st => !!st.s);
-  const placing = useUI(st => st.placing), mode = useUI(st => st.mode), paused = useUI(st => st.paused);
+  const placing = useUI(st => st.placing), dev = useUI(st => st.devTool), mode = useUI(st => st.mode), paused = useUI(st => st.paused);
   const map = useRef<HTMLCanvasElement>(null);
   const mini = useRef<HTMLCanvasElement>(null);
   const toastMsg = useUI(st => st.toast);
   useEffect(() => { if (opts && map.current && mini.current) startGame(opts, map.current, mini.current); }, [opts]);
   return <>
-    <canvas id="map" ref={map} className={placing ? 'placing' : mode ? 'attacking' : ''} />
+    <canvas id="map" ref={map} className={placing || dev ? 'placing' : mode ? 'attacking' : ''} />
     {!opts && <Setup onStart={setOpts} />}
-    {started && <><TopBar /><Objectives /><Notifications /><BottomPanel /><IdleButton /></>}
+    {started && <><TopBar /><Objectives /><DevPanel /><Notifications /><BottomPanel /><IdleButton /></>}
     {started && paused && <div id="paused">PAUSADO <small>(P para continuar)</small></div>}
-    {started && (placing || mode) && <div id="modehint">{placing ? 'Clique no mapa para construir · Shift mantém · botão direito/Esc cancela' : mode === 'clear' ? 'Clique num mato para os aldeões limparem · Shift mantém · botão direito/Esc cancela' : 'Clique no mapa: atacar-andando · botão direito/Esc cancela'}</div>}
+    {started && (placing || mode || dev) && <div id="modehint">{dev ? 'Modo dev: clique no mapa para criar · botão direito/Esc solta' : placing ? 'Clique no mapa para construir · Shift mantém · botão direito/Esc cancela' : mode === 'clear' ? 'Clique num mato para os aldeões limparem · Shift mantém · botão direito/Esc cancela' : 'Clique no mapa: atacar-andando · botão direito/Esc cancela'}</div>}
     <canvas id="minimap" ref={mini} title="Clique para ir até lá · botão direito para mandar a seleção" style={{ display: started ? undefined : 'none' }} />
     <div id="tip" />
     <div id="toast" className={toastMsg ? 'show' : ''}>{toastMsg}</div>

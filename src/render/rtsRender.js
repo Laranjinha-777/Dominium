@@ -224,7 +224,7 @@ export class RTSRenderer {
       if (!seen(b.y * s.w + b.x)) continue;
       const n = b.size, [bx, by] = this.toScreen(b.x + n, b.y + n); // ponta de baixo do losango
       const [ccx] = this.toScreen(b.x + n / 2, b.y + n / 2);
-      if (ccx < -n * HW * 2 || ccx > W + n * HW * 2 || by < -20 || by - n * 4 * HW > H) continue;
+      if (ccx < -n * HW * 2 || ccx > W + n * HW * 2 || by < -20 || by - Math.max(n * 4, 8) * HW > H) continue; // 8: a torre é 1x1 mas bem alta
       const p = s.players[b.owner];
       const lit = visible(b.y * s.w + b.x) || visible((b.y + n - 1) * s.w + b.x + n - 1);
       const depth = b.x + b.y + n;
@@ -240,7 +240,7 @@ export class RTSRenderer {
         continue;
       }
       // arte em tira = prédio animado (BLD_FPS quadros/s, cada prédio numa fase); só anima pronto
-      const img = bldFrame(rtsBuildingSprite(b.type, p.color, p.age, p.race), n, b.built < 1 ? 0 : now * BLD_FPS + b.id * 1.7);
+      const img = bldFrame(rtsBuildingSprite(b.type, p.color, p.age, p.race, p.faction), n, b.built < 1 ? 0 : now * BLD_FPS + b.id * 1.7);
       let w, h;
       if (isExternal(img)) { w = n * 2 * HW; h = img.height * (w / img.width); }
       else { w = n * 2 * HW * 0.8; h = w; }
@@ -369,10 +369,10 @@ export class RTSRenderer {
     }
     // fantasma de construção
     if (ui.ghost) {
-      const { type, x, y, ok } = ui.ghost, B = BUILDINGS[type], p = s.players[s.playerId], n = B.size;
+      const { type, x, y, ok } = ui.ghost, B = BUILDINGS[type], p = s.players[ui.ghost.owner ?? s.playerId], n = B.size;
       this.diamond(x, y, n, ok ? 'rgba(80,255,120,0.25)' : 'rgba(255,60,60,0.35)', ok ? '#7dff7a' : '#ff5a4a', 2);
       if (type !== 'fazenda') {
-        const img = bldFrame(rtsBuildingSprite(type, p.color, p.age, p.race), n, 0);
+        const img = bldFrame(rtsBuildingSprite(type, p.color, p.age, p.race, p.faction), n, 0);
         const [bx, by] = this.toScreen(x + n, y + n), [ccx] = this.toScreen(x + n / 2, y + n / 2);
         let w, h;
         if (isExternal(img)) { w = n * 2 * HW; h = img.height * (w / img.width); } else { w = n * 2 * HW * 0.8; h = w; }

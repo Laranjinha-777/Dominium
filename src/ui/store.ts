@@ -13,6 +13,8 @@ export type ModalKind =
 export interface ModalSpec { id: number; kind: ModalKind; props: any; resolve: (v: any) => void }
 export interface Choice { label: string; chips?: { text: string; color?: string }[] }
 
+export interface DevTool { kind: 'b' | 'u'; type: string; n?: number; owner: number }
+
 interface UIState {
   version: number;
   s: Game | null;
@@ -25,11 +27,13 @@ interface UIState {
   toast: string | null;
   scenes: boolean;
   advisorOpen: boolean;
+  devOpen: boolean;        // painel do modo dev aberto
+  devTool: DevTool | null; // modo dev: próximo clique cria isto no mapa
 }
 
 export const useUI = create<UIState>(() => ({
   version: 0, s: null, sel: [], placing: null, mode: null, speed: 1, paused: false,
-  modals: [], toast: null, scenes: readScenes(), advisorOpen: true,
+  modals: [], toast: null, scenes: readScenes(), advisorOpen: true, devOpen: true, devTool: null,
 }));
 
 function readScenes() { try { return localStorage.getItem('dominium.cenas') !== '0'; } catch { return true; } }

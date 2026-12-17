@@ -10,9 +10,10 @@ import {
   tribute, trade, center, tileAt, cmdGather,
 } from '../rts/sim.js';
 import { aiTick } from '../rts/ai.js';
+import { isDevName, enableDev, devTick, devCanPlace, devBuild, devSpawn } from '../rts/dev.js';
 import { RTSRenderer } from '../render/rtsRender.js';
 import { playDuel, setScenesEnabled } from '../render/scenes.js';
-import { useUI, bump, getS, openModal, modalOpen, ask, inform, toast, type Choice, type Ent } from './store';
+import { useUI, bump, getS, openModal, modalOpen, ask, inform, toast, type Choice, type Ent, type DevTool } from './store';
 
 export const esc = (v: unknown) => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const sceneOpen = () => !!document.querySelector('.scene-back');
@@ -44,7 +45,10 @@ export interface StartOpts { race: string; nome: string; size: string; opponents
 
 // ------------------------------------------------------------ início
 export function startGame(opts: StartOpts, canvas: HTMLCanvasElement, minimap: HTMLCanvasElement) {
-  const s: any = createRTS(opts);
+  // nome secreto no "Nome do povo": a partida começa no modo dev (e o povo ganha um nome automático)
+  const dev = isDevName(opts.nome);
+  const s: any = createRTS(dev ? { ...opts, nome: '' } : opts);
+  if (dev) enableDev(s);
   (window as any).__dominium = s; // útil para depurar no console (F12)
   R = new RTSRenderer(canvas, minimap);
   (window as any).__R = R;
@@ -54,6 +58,7 @@ export function startGame(opts: StartOpts, canvas: HTMLCanvasElement, minimap: H
   bindInput(canvas, minimap);
   last = performance.now();
   requestAnimationFrame(loop);
+  if (dev) { toast('Modo dev ligado (F8 abre e fecha o painel).'); return; }
   inform('O Começo', `<p class="ev">Seu povo, <b>${esc(p.nome)}</b> (${RACES[p.race].nome}), acaba de erguer seu primeiro Centro da Vila. Há ${s.players.length - 1} outro(s) povo(s) neste mundo — e todos já estão em guerra.</p>
     <ol class="help">
       <li><b>Selecione aldeões</b> (clique ou arraste uma caixa) e <b>clique direito</b> em frutas, árvores, ouro ou pedra para coletar.</li>
@@ -73,13 +78,13 @@ function loop(now: number) {
   if (!frozen) {
     acc += dt * st.speed;
     let n = 0;
-    while (acc >= DT && n < 12) { step(s, aiTick); acc -= DT; n++; }
+    while (acc >= DT && n < 12) { step(s, s.dev?.iaParada ? null : aiTick); if (s.dev) devTick(s); acc -= DT; n++; }
     if (n >= 12) acc = 0;
     if (s.queue.length && !busyQueue) processQueue();
   }
   if (s.over && !endShown) { endShown = true; openModal('end'); }
   edgePan(dt);
-  const ghost = st.placing && mouse.inMap ? ghostAt(st.placing) : null;
+  const ghost = !mouse.inMap ? null : st.placing ? ghostAt(st.placing) : st.devTool?.kind === 'b' ? devGhost(st.devTool) : null;
   R.draw(s, { sel: new Set(st.sel), box, ghost, reveal, alpha: frozen ? 1 : acc / DT, markers, hover: mouse.inMap ? { x: mouse.x, y: mouse.y } : null, alt: keys.has('alt'), grid, onAlert });
   if (now - lastBump > 150) { lastBump = now; pruneSel(); bump(); }
   requestAnimationFrame(loop);
@@ -90,6 +95,26 @@ function ghostAt(type: string) {
   const x = Math.floor(mouse.wx - B.size / 2 + 0.5), y = Math.floor(mouse.wy - B.size / 2 + 0.5);
   return { type, x, y, ok: !canPlace(s, s.playerId, type, x, y) };
 }
+
+// ------------------------------------------------------------ modo dev (src/rts/dev.js)
+function devGhost(tool: DevTool) {
+  const B = BUILDINGS[tool.type];
+  const x = Math.floor(mouse.wx - B.size / 2 + 0.5), y = Math.floor(mouse.wy - B.size / 2 + 0.5);
+  return { type: tool.type, x, y, ok: !devCanPlace(getS(), tool.type, x, y), owner: tool.owner };
+}
+// clique com a ferramenta na mão: cria e continua com ela (botão direito ou Esc solta)
+function devDrop(tool: DevTool) {
+  const s = getS(), g = tool.kind === 'b' ? devGhost(tool) : null;
+  const r = g ? devBuild(s, tool.owner, tool.type, g.x, g.y) : devSpawn(s, tool.owner, tool.type, tool.n || 1, mouse.wx, mouse.wy);
+  if (typeof r === 'string') toast(r);
+  bump();
+}
+export function setDevTool(devTool: DevTool | null) { useUI.setState({ devTool, placing: null, mode: null }); }
+export const devView = () => ({ reveal, grid });
+// centro da parte do mapa que as barras não cobrem
+export const viewCenter = (): [number, number] => R.toWorld(R.c.width / 2, (R.c.height - 120) / 2);
+export function toggleReveal() { reveal = !reveal; bump(); }
+export function toggleGrid() { grid = !grid; toast(grid ? 'Grade ligada (G)' : 'Grade desligada (G)'); bump(); }
 
 function edgePan(dt: number) {
   if (modalOpen() || isTyping()) return;
@@ -190,7 +215,7 @@ export function startPlacing(type: string) {
   const miss = buildReqMissing(s, s.playerId, type);
   if (miss) return toast(`Precisa de ${miss} pronto.`);
   if (!Object.entries<number>(BUILDINGS[type].custo).every(([k, v]) => p.res[k] >= v)) return toast('Recursos insuficientes.');
-  useUI.setState({ placing: type, mode: null });
+  useUI.setState({ placing: type, mode: null, devTool: null });
 }
 function place(shift: boolean) {
   const s = getS(), type = useUI.getState().placing!;
@@ -320,10 +345,11 @@ function bindInput(cv: HTMLCanvasElement, minimap: HTMLCanvasElement) {
     const st = useUI.getState();
     if (e.button === 1) { drag = { pan: true, x: e.clientX, y: e.clientY, cx: R.cam.x, cy: R.cam.y }; e.preventDefault(); return; }
     if (e.button === 2) {
-      if (st.placing || st.mode) { useUI.setState({ placing: null, mode: null }); return; }
+      if (st.placing || st.mode || st.devTool) { useUI.setState({ placing: null, mode: null, devTool: null }); return; }
       const [ox, oy] = orderPoint(e.clientX, e.clientY);
       order(ox, oy); return;
     }
+    if (st.devTool) { [mouse.wx, mouse.wy] = [wx, wy]; devDrop(st.devTool); return; }
     if (st.placing) { place(e.shiftKey); return; }
     if (st.mode === 'attack') { cmdMove(getS(), myUnits(), wx, wy, true); marker(wx, wy, '#ff5a4a'); useUI.setState({ mode: null }); return; }
     if (st.mode === 'clear') { if (clearAt(wx, wy) && !e.shiftKey) useUI.setState({ mode: null }); return; }
@@ -373,15 +399,16 @@ function bindInput(cv: HTMLCanvasElement, minimap: HTMLCanvasElement) {
       }
       return;
     }
-    if (k === 'escape') { const st = useUI.getState(); if (st.placing || st.mode) useUI.setState({ placing: null, mode: null }); else setSel([]); return; }
+    if (k === 'escape') { const st = useUI.getState(); if (st.placing || st.mode || st.devTool) useUI.setState({ placing: null, mode: null, devTool: null }); else setSel([]); return; }
     if (k === 'p' || k === 'f3' || k === 'pause') { togglePause(); return; }
     if (k === '+' || k === '=') { setSpeed(Math.min(3, useUI.getState().speed + 1)); return; }
     if (k === '-') { setSpeed(Math.max(1, useUI.getState().speed - 1)); return; }
     if (k === '.' || k === ',') { idleVillager(); return; }
     if (k === 'h') { selectTC(); return; }
     if (k === 'delete') { deleteSel(); return; }
-    if (k === 'f9') { reveal = !reveal; return; }
-    if (k === 'g') { grid = !grid; toast(grid ? 'Grade ligada (G)' : 'Grade desligada (G)'); return; }
+    if (k === 'f8' && getS().dev) { useUI.setState(st => ({ devOpen: !st.devOpen })); return; }
+    if (k === 'f9') { toggleReveal(); return; }
+    if (k === 'g') { toggleGrid(); return; }
     if (k === 'backspace') { if (lastAlert) R.panTo(lastAlert[0], lastAlert[1]); e.preventDefault(); return; }
     if (k === ' ') { focusSel(); e.preventDefault(); return; }
     // atalhos do painel de comandos (letras mostradas em cada botão)

@@ -15,7 +15,7 @@ export const Y = ({ id, title }: { id: string; title?: string }) => <img classNa
 export const UnitIcon = ({ type, p, className = 'ico' }: { type: string; p: any; className?: string }) =>
   <img className={className} src={unitIconURL(type, p.color, p.race)} alt="" />;
 export const BldIcon = ({ type, p, className = 'ico' }: { type: string; p: any; className?: string }) =>
-  <img className={className} src={rtsBuildingIconURL(type, p.color, p.age, p.race)} alt="" />;
+  <img className={className} src={rtsBuildingIconURL(type, p.color, p.age, p.race, p.faction)} alt="" />;
 
 export function Bar({ v, color, className = '' }: { v: number; color: string; className?: string }) {
   return <span className={`bar ${className}`}><span style={{ width: `${Math.max(0, Math.min(100, v))}%`, background: color }} /></span>;

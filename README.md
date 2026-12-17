@@ -92,6 +92,18 @@ sociedade de cada raça (4 humanas, 2 vampiras, 2 bestiais, 2 goblins, 5 demoní
 
 O painel **Objetivos** (canto superior esquerdo) sempre mostra o próximo passo.
 
+### Modo dev
+
+Escreva **`devtools`** no campo *Nome do povo* da tela inicial (tanto faz maiúscula, `Dev Tools` também vale) e
+comece a partida. Um painel azul aparece à direita (`F8` abre e fecha), para você ou para qualquer outro povo:
+
+- trocar raça, idade e facção na hora (serve para ver a arte de cada sociedade);
+- criar prédios e unidades com um clique, erguer **todos os prédios** de uma vez e apagar a seleção;
+- recursos infinitos, tudo na hora, invencível, IA parada, mapa revelado (`F9`) e grade (`G`);
+- velocidade até 10x, paz ou guerra com todos e disparar qualquer evento.
+
+O nome fica em `DEV_NAME`, em `src/rts/dev.js`.
+
 ## Estrutura
 
 ```
@@ -102,6 +114,7 @@ src/rts/                   MOTOR RTS (JS puro, roda no Node)
   sim.js                   simulação em tempo real: movimento, coleta, construção, combate, eventos
   ai.js                    IA: economia, idades, exército, ataques, diplomacia
   path.js                  A* e grade espacial
+  dev.js                   modo dev (ferramentas de teste)
 src/render/                canvas: mapa e unidades (rtsRender.js), sprites, cenas de duelo
 src/ui/                    INTERFACE (React + TypeScript + Zustand)
   controller.ts            laço em tempo real, mouse/teclado, comandos
@@ -129,7 +142,7 @@ pelo Vite. Nomes com sufixo `_00`, `_01`... viram **variações** sorteadas por 
 | `decor_flor`, `decor_arbusto` | enfeites na grama |
 | `bld_fazenda_solo` | fazenda, da terra vazia (00) à plantação cheia |
 
-Prédios: `bld_<tipo>` ou `bld_<raça>_<tipo>`, com largura = tamanho x 32 px (casa 2x2 = 64 px)
+Prédios: `bld_<facção>_<tipo>`, `bld_<raça>_<tipo>` ou `bld_<tipo>` (nessa ordem), com largura = tamanho x 32 px (casa 2x2 = 64 px)
 e a ponta de baixo do losango encostada na borda de baixo da imagem. Enquanto não existem, o
 jogo usa a arte provisória gerada por código.
 

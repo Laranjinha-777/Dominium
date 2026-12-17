@@ -417,12 +417,13 @@ function unitSpriteRaw(type, color, race) {
 }
 // ------------------------------------------------------------ prédios do RTS (16 px por tile)
 const BLD_SIZE = { centro: 3, quartel: 3, arquearia: 3, estabulo: 3, mercado: 3, oficina: 3, fortaleza: 4, torre: 1 };
-export function rtsBuildingSprite(type, color, age, race) {
-  const img = rtsBuildingRaw(type, color, age, race);
+// A arte segue a sociedade: facção com visual próprio (bld_<facção>_<tipo>), senão a raça, senão a genérica.
+export function rtsBuildingSprite(type, color, age, race, faction) {
+  const img = rtsBuildingRaw(type, color, age, race, faction);
   return isExternal(img) ? teamColored(img, color) : img;
 }
-function rtsBuildingRaw(type, color, age, race) {
-  return getAny(['bld_' + race + '_' + type, 'bld_' + type, 'p_bld_' + type + '_' + color + '_' + Math.min(age, 2)], () => {
+function rtsBuildingRaw(type, color, age, race, faction) {
+  return getAny(['bld_' + faction + '_' + type, 'bld_' + race + '_' + type, 'bld_' + type, 'p_bld_' + type + '_' + color + '_' + Math.min(age, 2)], () => {
     const size = BLD_SIZE[type] || 2;
     const W = 16 * size;
     const c = document.createElement('canvas'); c.width = W; c.height = W;
@@ -470,11 +471,11 @@ function drawBuilding(px, type, color, age, W) {
   }
 }
 const rtsIconUrls = new Map();
-export function rtsBuildingIconURL(type, color, age, race) {
-  const k = type + color + age + race;
+export function rtsBuildingIconURL(type, color, age, race, faction) {
+  const k = type + color + age + race + faction;
   if (!rtsIconUrls.has(k)) {
     // prédio animado: a foto é só o primeiro quadro da tira (não a tira inteira espremida)
-    const img = bldFrame(rtsBuildingSprite(type, color, age, race), BLD_SIZE[type] || 2, 0);
+    const img = bldFrame(rtsBuildingSprite(type, color, age, race, faction), BLD_SIZE[type] || 2, 0);
     rtsIconUrls.set(k, imageURL(img));
   }
   return rtsIconUrls.get(k);

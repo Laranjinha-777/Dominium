@@ -70,7 +70,7 @@ img.yi { width: 14px; height: 14px; image-rendering: pixelated; vertical-align: 
 .sel-info b { font-family: var(--title); font-size: 12px; }
 .sel-info .single { display: flex; gap: 10px; align-items: flex-start; }
 .sel-info .portrait { width: 72px; height: 72px; border: 3px solid; flex-shrink: 0; background: radial-gradient(#3a3048, #120e18); }
-.sel-info .portrait img { width: 100%; height: 100%; image-rendering: pixelated; }
+.sel-info .portrait img { width: 100%; height: 100%; image-rendering: pixelated; object-fit: contain; }
 .hpline { display: flex; align-items: center; gap: 6px; font-size: 16px; }
 .hpline .bar { width: 120px; }
 .stats { display: flex; gap: 12px; font-size: 18px; }
@@ -78,7 +78,7 @@ img.yi { width: 14px; height: 14px; image-rendering: pixelated; vertical-align: 
 .overview .ov-row { display: flex; gap: 12px; font-size: 19px; margin: 4px 0; flex-wrap: wrap; }
 .multi { display: flex; flex-wrap: wrap; gap: 4px; align-content: flex-start; }
 .mchip { position: relative; width: 46px; height: 52px; padding: 2px; box-shadow: none; display: flex; flex-direction: column; align-items: center; }
-.mchip img { width: 36px; height: 36px; image-rendering: pixelated; }
+.mchip img { width: 36px; height: 36px; image-rendering: pixelated; object-fit: contain; }
 .mchip i { position: absolute; top: 0; right: 2px; font-style: normal; font-size: 15px; color: #fff; text-shadow: 1px 1px 0 #000; }
 .mchip .bar { width: 38px; height: 4px; }
 .queue-row { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; align-items: center; }
@@ -89,7 +89,7 @@ img.yi { width: 14px; height: 14px; image-rendering: pixelated; vertical-align: 
 .cmds { width: 420px; display: flex; flex-direction: column; gap: 4px; }
 .cmd-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; align-content: start; }
 .cmd { position: relative; height: 46px; padding: 2px; display: flex; align-items: center; justify-content: center; box-shadow: inset 0 -3px 0 rgba(0,0,0,.4); background: #2a2016; border-color: #5a4630; }
-.cmd img { width: 38px; height: 38px; image-rendering: pixelated; }
+.cmd img { width: 38px; height: 38px; image-rendering: pixelated; object-fit: contain; }
 .cmd kbd { position: absolute; right: 1px; bottom: 1px; font-size: 9px; padding: 0 2px; }
 .cmd.txt { font-size: 22px; }
 .cmd.age { background: #1a2a4a; border-color: #5aa0e0; }
@@ -117,6 +117,21 @@ img.yi { width: 14px; height: 14px; image-rendering: pixelated; vertical-align: 
 #objectives .adv.click { cursor: pointer; }
 #objectives .adv.click:hover { background: #2e2838; }
 #objectives .adv.click::before { content: '▸ '; color: var(--gold); }
+/* modo dev (nome secreto do povo) */
+#dev { position: fixed; top: 62px; right: 8px; width: 296px; max-height: calc(100vh - 62px - 180px); display: flex; flex-direction: column; background: var(--panel); border: 2px solid #5aa0e0; z-index: 6; font-size: 17px; }
+#dev.closed { width: 150px; }
+#dev:not(.closed) ~ #notifs { right: 312px; }
+#dev .adv-h { font-family: var(--title); font-size: 11px; color: #bfe0ff; padding: 4px 8px; cursor: pointer; display: flex; justify-content: space-between; background: #16263a; flex-shrink: 0; }
+#dev .dev-body { padding: 6px 8px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+#dev .dev-t { font-family: var(--title); font-size: 10px; color: #8ec5f5; margin-top: 4px; }
+#dev .dev-row { display: flex; flex-wrap: wrap; gap: 3px; }
+#dev label { display: flex; align-items: center; justify-content: space-between; gap: 8px; line-height: 1; }
+#dev label.chk { justify-content: flex-start; gap: 6px; cursor: pointer; }
+#dev label.chk input { margin: 0; }
+#dev select { flex: 1; min-width: 0; max-width: 210px; font-family: var(--font); font-size: 16px; color: var(--text); background: var(--panel2); border: 2px solid var(--line); }
+#dev select.qtd { flex: 0 0 58px; }
+#dev button { font-size: 15px; padding: 1px 6px; box-shadow: none; }
+#dev button.on { background: #1a3a5a; border-color: #5aa0e0; color: #dff0ff; }
 #paused { position: fixed; top: 80px; left: 50%; transform: translateX(-50%); font-family: var(--title); font-size: 22px; color: #ffe9b0; background: rgba(0,0,0,.6); padding: 6px 18px; border: 2px solid var(--gold); z-index: 6; pointer-events: none; }
 #paused small { font-family: var(--font); font-size: 16px; color: var(--muted); }
 #modehint { position: fixed; bottom: 178px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.7); padding: 3px 12px; border: 1px solid var(--gold); z-index: 6; pointer-events: none; }
